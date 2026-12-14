@@ -1,0 +1,179 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: erp-agent-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-erp_agent}
+      POSTGRES_USER: ${POSTGRES_USER:-erp_agent}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-strong-pg-password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deploy/postgres/init-extensions.sql:/docker-entrypoint-initdb.d/01-init-extensions.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-erp_agent} -d ${POSTGRES_DB:-erp_agent}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: erp-agent-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    container_name: erp-agent-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-erp_minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-strong-minio-password}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: erp-agent-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-erp_minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-strong-minio-password}
+      MINIO_BUCKET_MEDIA: ${MINIO_BUCKET_MEDIA:-erp-packing-photos}
+      MINIO_BUCKET_BACKUPS: ${MINIO_BUCKET_BACKUPS:-erp-backups}
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD &&
+      mc mb --ignore-existing local/$$MINIO_BUCKET_MEDIA &&
+      mc mb --ignore-existing local/$$MINIO_BUCKET_BACKUPS &&
+      exit 0
+      "
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: erp-agent-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://erp_agent:change-me-strong-pg-password@postgres:5432/erp_agent}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-erp_minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-strong-minio-password}
+      MINIO_BUCKET_MEDIA: ${MINIO_BUCKET_MEDIA:-erp-packing-photos}
+      DEFAULT_TENANT_ID: ${DEFAULT_TENANT_ID:-default}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-change-me-internal-ops-key-32chars}
+      LANGBOT_WEBHOOK_SECRET: ${LANGBOT_WEBHOOK_SECRET:-change-me-langbot-webhook-secret}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # === Optional: Daily AES-256 Encrypted Backup Sidecar (docker compose --profile backup up -d) ===
+  pg-backup:
+    build:
+      context: ./deploy/backup
+      dockerfile: Dockerfile
+    container_name: erp-agent-pg-backup
+    profiles: ["backup"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: ${POSTGRES_DB:-erp_agent}
+      PGUSER: ${POSTGRES_USER:-erp_agent}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-change-me-strong-pg-password}
+      BACKUP_CRON: ${BACKUP_CRON:-0 3 * * *}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-change-me-backup-passphrase-at-least-32-chars}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-erp_minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-strong-minio-password}
+      MINIO_BUCKET_BACKUPS: ${MINIO_BUCKET_BACKUPS:-erp-backups}
+    volumes:
+      - backup_data:/backups
+
+  # === Optional: QQ Dumb Channel Proxy (Apache-2.0 LangBot + NapCatQQ) ===
+  # Start with: docker compose --profile qq up -d
+  napcat:
+    image: mlikiowa/napcat-docker:latest
+    container_name: erp-agent-napcat
+    profiles: ["qq"]
+    restart: unless-stopped
+    environment:
+      ACCOUNT: ${NAPCAT_ACCOUNT:-}
+      WS_ENABLE: "true"
+      WSS_ENABLE: "false"
+    ports:
+      - "${NAPCAT_WEBUI_PORT:-6099}:6099"
+      - "${NAPCAT_ONEBOT_WS_PORT:-3001}:3001"
+    volumes:
+      - napcat_config:/app/napcat/config
+      - napcat_qq:/app/.config/QQ
+
+  langbot:
+    image: rockchin/langbot:latest
+    container_name: erp-agent-langbot
+    profiles: ["qq"]
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      napcat:
+        condition: service_started
+    environment:
+      ERP_AGENT_WEBHOOK_URL: http://api:8000/api/v1/channels/langbot/webhook
+      ERP_AGENT_WEBHOOK_SECRET: ${LANGBOT_WEBHOOK_SECRET:-change-me-langbot-webhook-secret}
+    ports:
+      - "${LANGBOT_WEB_PORT:-5300}:5300"
+    volumes:
+      - langbot_data:/app/data
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  backup_data:
+  napcat_config:
+  napcat_qq:
+  langbot_data:

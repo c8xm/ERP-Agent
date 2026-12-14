@@ -1,0 +1,46 @@
+# ERP-Agent (v3 Omnichannel + Multi-ERP Pluggable AI Commerce Hub)
+
+Industrial-grade, native multi-tenant (`tenant_id`) hexagonal architecture unifying omnichannel customer messaging (QQ / WeCom / WeChat / Feishu / DingTalk / E-commerce via Apache-2.0 LangBot + NapCatQQ dumb channel proxies) with pluggable ERP backends (`BuiltInERP`, Jushuitan, Wangdiantong, Kingdee, Yonyou, Odoo).
+
+## Architecture Overview
+
+- **Hexagonal Ports & Adapters**:
+  - Inbound channels implement `BaseChannelAdapter` (`erp_agent.ports.channel`)
+  - Outbound ERP backends implement `BaseERPConnector` (`erp_agent.ports.erp`)
+  - Runtime discovery & zero-refactor extensibility via `ChannelRegistry` & `ERPConnectorRegistry`
+- **Native Multi-Tenancy**: Every business table carries `tenant_id`, included in composite unique constraints, indexes, and query filters.
+- **BuiltInERP (Phase 1)**:
+  - **Cross-Platform Customer Identity Graph**: `customer_identities` links external platform accounts (`qq`, `wecom`, `wechat`, `feishu`, `dingtalk`, `ecommerce`, etc.) to one canonical `Customer`, with priority-based `customer_price_agreements`.
+  - **Structural Cost-Price Isolation**: Public queries (`PublicSKUView` + SQL view `v_public_skus`) never select or serialize `cost_price`. Internal cost endpoints require explicit internal auth (`X-Internal-API-Key`).
+  - **Immutable Double-Entry Inventory Engine**: `inventory_balances` (row lock + optimistic `version` lock + DB `CHECK` constraints) paired with append-only `inventory_ledger` (ORM + DB trigger immutability, `idempotency_key` deduplication, and `reconcile_inventory` drift verification).
+  - **Order State Machine & Split-Package Shipments**: Strict `OrderStatus` FSM tied to inventory reserve/commit/release, supporting multi-package shipments with `carrier`, `tracking_number`, `serial_numbers` (SNs), and `packing_photo_urls` (MinIO).
+
+## Quick Start
+
+```bash
+cp .env.example .env
+
+# Core stack (PostgreSQL 16 pgvector + Redis 7 + MinIO + FastAPI API)
+docker compose up -d
+
+# Include optional QQ dumb channel proxy (LangBot + NapCatQQ)
+docker compose --profile qq up -d
+
+# Include daily AES-256 encrypted PostgreSQL backup sidecar
+docker compose --profile backup up -d
+```
+
+## Development & Verification
+
+```bash
+uv sync --python 3.12
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest
+```
+
+To run the test suite (including the 50-concurrency anti-overselling stress test) against PostgreSQL 16:
+
+```bash
+TEST_DATABASE_URL="postgresql+asyncpg://erp_agent:password@localhost:5432/erp_agent_test" uv run pytest
+```
