@@ -38,6 +38,21 @@ class Settings(BaseSettings):
     minio_bucket_backups: str = "erp-backups"
 
     langbot_webhook_secret: str = "dev-langbot-webhook-secret"
+    langbot_outbound_url: str | None = None
+
+    # === Phase 2: Omnichannel Guards ===
+    channel_debounce_seconds: float = 2.5
+    human_takeover_silence_seconds: int = 1800
+
+    # === Phase 2: LLM & Embeddings (OpenAI-Compatible: DeepSeek / OpenAI / Gemini / vLLM) ===
+    llm_base_url: str = "https://api.deepseek.com/v1"
+    llm_api_key: str | None = None
+    llm_model: str = "deepseek-chat"
+    llm_temperature: float = 0.2
+    embedding_base_url: str | None = None
+    embedding_api_key: str | None = None
+    embedding_model: str = "text-embedding-3-small"
+    embedding_dim: int = 256
 
 
 @lru_cache(maxsize=1)

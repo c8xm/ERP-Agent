@@ -14,6 +14,12 @@ Industrial-grade, native multi-tenant (`tenant_id`) hexagonal architecture unify
   - **Structural Cost-Price Isolation**: Public queries (`PublicSKUView` + SQL view `v_public_skus`) never select or serialize `cost_price`. Internal cost endpoints require explicit internal auth (`X-Internal-API-Key`).
   - **Immutable Double-Entry Inventory Engine**: `inventory_balances` (row lock + optimistic `version` lock + DB `CHECK` constraints) paired with append-only `inventory_ledger` (ORM + DB trigger immutability, `idempotency_key` deduplication, and `reconcile_inventory` drift verification).
   - **Order State Machine & Split-Package Shipments**: Strict `OrderStatus` FSM tied to inventory reserve/commit/release, supporting multi-package shipments with `carrier`, `tracking_number`, `serial_numbers` (SNs), and `packing_photo_urls` (MinIO).
+- **AI Hub & Automation (Phase 2)**:
+  - **Streamable HTTP MCP Server (`/mcp`)**: 11 tiered tools (7 L0 read-only, 1 L1 customer draft order, 3 L2 internal ops) with strict `X-MCP-Role` (`cs` vs `ops`) isolation.
+  - **LangGraph Dual Agents**: External `CSAgent` (L0/L1 only, zero `cost_price` exposure) + internal `OpsAgent` (native LangGraph `interrupt()` human-in-the-loop approval for L2 writes).
+  - **QQ / Omnichannel Auto-Reply Guards**: 2.5s sliding-window message debounce + 30-minute auto-silence whenever a human agent intervenes (`POST /api/v1/channels/langbot/events`).
+  - **Offline Self-Learning & Static/Dynamic RAG**: Automatic PII redaction + static-only FAQ distillation from conversations and human edits into `knowledge_documents` (pgvector HNSW on PostgreSQL 16).
+  - **Agent Skill & Plugin Bundle**: Mountable `.agents/skills/erp-agent/SKILL.md` + `plugins/erp-agent/plugin.json` (`mcp_config.json`) for Antigravity, Claude Code, Cursor, or OpenClaw.
 
 ## Quick Start
 

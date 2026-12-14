@@ -52,6 +52,9 @@ def test_alembic_upgrade_and_downgrade_with_public_sku_view(
             "order_items",
             "order_shipments",
             "order_shipment_items",
+            "conversation_turns",
+            "knowledge_documents",
+            "ops_approval_requests",
         }
         assert expected_tables.issubset(tables)
     finally:

@@ -385,3 +385,78 @@ class OrderShipmentItem(Base, TenantMixin):
     )
 
     shipment: Mapped[OrderShipment] = relationship(back_populates="items")
+
+
+# === Phase 2: Omnichannel Conversations, Static RAG Knowledge, and Ops Approvals ===
+
+
+class ConversationTurn(Base, TenantMixin, TimestampMixin):
+    """Omnichannel conversation log feeding offline PII-redacted self-learning."""
+
+    __tablename__ = "conversation_turns"
+    __table_args__ = (
+        Index(
+            "ix_conv_turns_tenant_conv_time",
+            "tenant_id",
+            "platform",
+            "conversation_id",
+            "created_at",
+        ),
+        Index("ix_conv_turns_tenant_unlearned", "tenant_id", "learned_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    platform: Mapped[str] = mapped_column(String(32), nullable=False)
+    conversation_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    external_user_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    customer_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    user_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    ai_draft: Mapped[str | None] = mapped_column(Text, nullable=True)
+    final_reply: Mapped[str | None] = mapped_column(Text, nullable=True)
+    human_edited_reply: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_human_takeover: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    suppressed_by_silence: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSONVariant, nullable=False, default=dict)
+    learned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class KnowledgeDocument(Base, TenantMixin, TimestampMixin):
+    """PII-redacted static FAQ / policy knowledge base (separated from dynamic ERP data)."""
+
+    __tablename__ = "knowledge_documents"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "content_hash", name="uq_knowledge_docs_tenant_hash"),
+        Index("ix_knowledge_docs_tenant_category", "tenant_id", "category", "is_active"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False, default="faq")
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
+    source_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding_json: Mapped[list[float]] = mapped_column(JSONVariant, nullable=False, default=list)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class OpsApprovalRequest(Base, TenantMixin, TimestampMixin):
+    """Human-in-the-loop approval record paired with LangGraph OpsAgent interrupt()."""
+
+    __tablename__ = "ops_approval_requests"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "thread_id", name="uq_ops_approvals_tenant_thread"),
+        Index("ix_ops_approvals_tenant_status", "tenant_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    thread_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    action_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSONVariant, nullable=False, default=dict)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    requested_by: Mapped[str] = mapped_column(String(64), nullable=False, default="ops_agent")
+    decided_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    result_json: Mapped[dict[str, Any] | None] = mapped_column(JSONVariant, nullable=True)

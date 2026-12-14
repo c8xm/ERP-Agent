@@ -1,0 +1,9 @@
+{
+  "name": "erp-agent",
+  "version": "0.2.0",
+  "description": "v3 Omnichannel + Multi-ERP AI Commerce Hub Plugin (Streamable HTTP MCP + Agent Skill)",
+  "skills": [
+    "../../.agents/skills/erp-agent/SKILL.md"
+  ],
+  "mcpServers": "./mcp_config.json"
+}

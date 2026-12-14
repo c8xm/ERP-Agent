@@ -10,6 +10,7 @@ from erp_agent.adapters.channels.langbot_proxy import LangBotProxyAdapter
 from erp_agent.adapters.erp.builtin.connector import register_builtin_erp
 from erp_agent.api.v1.router import v1_router
 from erp_agent.core.exceptions import ERPAgentError
+from erp_agent.mcp.server import router as mcp_router
 from erp_agent.ports.registry import channel_registry
 
 
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(v1_router)
+    app.include_router(mcp_router)
     return app
 
 

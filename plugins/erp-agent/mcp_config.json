@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "erp-agent-cs": {
+      "transport": "streamable-http",
+      "url": "http://localhost:8000/mcp",
+      "headers": {
+        "X-Tenant-ID": "${ERP_TENANT_ID:-default}",
+        "X-MCP-Role": "cs"
+      }
+    },
+    "erp-agent-ops": {
+      "transport": "streamable-http",
+      "url": "http://localhost:8000/mcp",
+      "headers": {
+        "X-Tenant-ID": "${ERP_TENANT_ID:-default}",
+        "X-MCP-Role": "ops",
+        "X-Internal-API-Key": "${INTERNAL_API_KEY}"
+      }
+    }
+  }
+}

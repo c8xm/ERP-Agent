@@ -1,18 +1,50 @@
-"""Pluggable connector introspection and LangBot dumb proxy webhook endpoint."""
+"""Pluggable connector introspection, LangBot dumb proxy webhook, and QQ auto-reply loop."""
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from erp_agent.adapters.erp.builtin.connector import BuiltInERPConnector
+from erp_agent.api.deps import get_tenant_id, require_internal_auth
+from erp_agent.channels.guards import HumanTakeoverGuard
+from erp_agent.channels.orchestrator import ChannelOrchestrator
 from erp_agent.core.config import Settings, get_settings
 from erp_agent.core.exceptions import UnauthorizedError
+from erp_agent.db.session import get_db_session
 from erp_agent.ports.channel import ChannelMessage
 from erp_agent.ports.erp import ERPProviderInfo
 from erp_agent.ports.registry import channel_registry, erp_registry
 
 router = APIRouter(tags=["connectors"])
+
+# Shared process-level silence guard (uses in-memory fallback unless Redis is wired)
+shared_silence_guard = HumanTakeoverGuard(
+    default_ttl_seconds=get_settings().human_takeover_silence_seconds
+)
+
+
+class SilenceToggleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    platform: str = Field(default="qq", min_length=1, max_length=32)
+    conversation_id: str = Field(min_length=1, max_length=128)
+    ttl_seconds: int | None = Field(default=None, ge=1, le=86400)
+
+
+class AutoReplyEventResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: str
+    reply_text: str | None = None
+    silence_remaining_seconds: int = 0
+    buffered_count: int = 0
+    turn_id: str | None = None
 
 
 @router.get("/connectors/erp", response_model=list[ERPProviderInfo])
@@ -34,8 +66,76 @@ async def langbot_inbound_webhook(
     adapter = channel_registry.create(
         "langbot_proxy",
         webhook_secret=settings.langbot_webhook_secret,
+        outbound_url=settings.langbot_outbound_url,
     )
     if not adapter.verify_webhook(dict(request.headers), raw_body):
         raise UnauthorizedError("Invalid LangBot webhook secret.")
     payload: dict[str, Any] = await request.json()
     return await adapter.parse_inbound(payload, default_tenant_id=settings.default_tenant_id)
+
+
+@router.post("/channels/langbot/events", response_model=AutoReplyEventResponse)
+async def langbot_auto_reply_event(
+    request: Request,
+    immediate: bool = Query(default=False),
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> AutoReplyEventResponse:
+    """Production QQ/omnichannel auto-reply webhook with 2.5s debounce & 30m silence guard."""
+    raw_body = await request.body()
+    adapter = channel_registry.create(
+        "langbot_proxy",
+        webhook_secret=settings.langbot_webhook_secret,
+        outbound_url=settings.langbot_outbound_url,
+    )
+    if not adapter.verify_webhook(dict(request.headers), raw_body):
+        raise UnauthorizedError("Invalid LangBot webhook secret.")
+
+    payload: dict[str, Any] = await request.json()
+    msg = await adapter.parse_inbound(payload, default_tenant_id=settings.default_tenant_id)
+
+    @asynccontextmanager
+    async def _borrowed_session() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    orchestrator = ChannelOrchestrator(
+        silence_guard=shared_silence_guard,
+        debounce_seconds=settings.channel_debounce_seconds,
+        erp_factory=lambda s: BuiltInERPConnector(session=s),
+        session_factory=_borrowed_session,
+        adapter_resolver=lambda _name: adapter,
+    )
+    result = await orchestrator.handle_inbound(msg, immediate=immediate)
+    return AutoReplyEventResponse(
+        status=result.status,
+        reply_text=result.reply_text,
+        silence_remaining_seconds=result.silence_remaining_seconds,
+        buffered_count=result.buffered_count,
+        turn_id=result.turn_id,
+    )
+
+
+@router.post(
+    "/channels/silence/activate",
+    dependencies=[Depends(require_internal_auth)],
+)
+async def activate_silence(
+    req: SilenceToggleRequest,
+    tenant_id: str = Depends(get_tenant_id),
+) -> dict[str, Any]:
+    ttl = await shared_silence_guard.activate_silence(
+        tenant_id, req.platform, req.conversation_id, ttl_seconds=req.ttl_seconds
+    )
+    return {"status": "silenced", "ttl_seconds": ttl}
+
+
+@router.post(
+    "/channels/silence/release",
+    dependencies=[Depends(require_internal_auth)],
+)
+async def release_silence(
+    req: SilenceToggleRequest,
+    tenant_id: str = Depends(get_tenant_id),
+) -> dict[str, str]:
+    await shared_silence_guard.release_silence(tenant_id, req.platform, req.conversation_id)
+    return {"status": "resumed"}

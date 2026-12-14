@@ -96,6 +96,12 @@ services:
       DEFAULT_TENANT_ID: ${DEFAULT_TENANT_ID:-default}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-change-me-internal-ops-key-32chars}
       LANGBOT_WEBHOOK_SECRET: ${LANGBOT_WEBHOOK_SECRET:-change-me-langbot-webhook-secret}
+      LANGBOT_OUTBOUND_URL: ${LANGBOT_OUTBOUND_URL:-http://langbot:5300/api/v1/outbound}
+      CHANNEL_DEBOUNCE_SECONDS: ${CHANNEL_DEBOUNCE_SECONDS:-2.5}
+      HUMAN_TAKEOVER_SILENCE_SECONDS: ${HUMAN_TAKEOVER_SILENCE_SECONDS:-1800}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
     ports:
       - "${API_PORT:-8000}:8000"
     healthcheck:
@@ -162,7 +168,7 @@ services:
       napcat:
         condition: service_started
     environment:
-      ERP_AGENT_WEBHOOK_URL: http://api:8000/api/v1/channels/langbot/webhook
+      ERP_AGENT_WEBHOOK_URL: http://api:8000/api/v1/channels/langbot/events
       ERP_AGENT_WEBHOOK_SECRET: ${LANGBOT_WEBHOOK_SECRET:-change-me-langbot-webhook-secret}
     ports:
       - "${LANGBOT_WEB_PORT:-5300}:5300"

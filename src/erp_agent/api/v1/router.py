@@ -2,7 +2,16 @@
 
 from fastapi import APIRouter
 
-from erp_agent.api.v1 import connectors, customers, health, inventory, orders, skus
+from erp_agent.api.v1 import (
+    agents,
+    connectors,
+    customers,
+    health,
+    inventory,
+    learning,
+    orders,
+    skus,
+)
 
 v1_router = APIRouter(prefix="/api/v1")
 v1_router.include_router(health.router)
@@ -11,3 +20,5 @@ v1_router.include_router(skus.router)
 v1_router.include_router(customers.router)
 v1_router.include_router(inventory.router)
 v1_router.include_router(orders.router)
+v1_router.include_router(agents.router)
+v1_router.include_router(learning.router)
