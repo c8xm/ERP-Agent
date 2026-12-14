@@ -36,9 +36,20 @@ class Settings(BaseSettings):
     minio_root_password: str = "change-me-strong-minio-password"
     minio_bucket_media: str = "erp-packing-photos"
     minio_bucket_backups: str = "erp-backups"
+    media_local_dir: str = "./data/media"
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     langbot_webhook_secret: str = "dev-langbot-webhook-secret"
     langbot_outbound_url: str | None = None
+
+    # === Phase 3: External WeCom & Odoo Adapters ===
+    wecom_corp_id: str | None = None
+    wecom_token: str = "dev-wecom-callback-token"
+    wecom_access_token: str | None = None
+    odoo_url: str | None = None
+    odoo_db: str | None = None
+    odoo_uid: int | None = None
+    odoo_api_key: str | None = None
 
     # === Phase 2: Omnichannel Guards ===
     channel_debounce_seconds: float = 2.5

@@ -1,15 +1,23 @@
-"""Static RAG knowledge base and offline self-learning batch endpoints."""
+"""Static RAG knowledge base review/audit CRUD and offline self-learning endpoints."""
 
 from __future__ import annotations
 
+import hashlib
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from erp_agent.api.deps import get_tenant_id, require_internal_auth
+from erp_agent.core.config import get_settings
+from erp_agent.core.exceptions import NotFoundError
+from erp_agent.db.models import KnowledgeDocument
 from erp_agent.db.session import get_db_session
+from erp_agent.learning.pii_redactor import redact_pii
 from erp_agent.learning.pipeline import SelfLearningPipeline
-from erp_agent.learning.rag_store import KnowledgeRAGStore
+from erp_agent.learning.rag_store import KnowledgeRAGStore, compute_deterministic_embedding
 
 router = APIRouter(tags=["knowledge-and-learning"])
 
@@ -22,6 +30,15 @@ class KnowledgeUpsertRequest(BaseModel):
     category: str = Field(default="faq", min_length=1, max_length=64)
 
 
+class KnowledgeUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    content: str | None = Field(default=None, min_length=1)
+    category: str | None = Field(default=None, min_length=1, max_length=64)
+    is_active: bool | None = None
+
+
 class KnowledgeDocumentResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -31,6 +48,9 @@ class KnowledgeDocumentResponse(BaseModel):
     content: str
     category: str
     source_type: str
+    source_ref: str | None = None
+    is_active: bool
+    updated_at: datetime
 
 
 class KnowledgeSearchHitResponse(BaseModel):
@@ -55,6 +75,20 @@ class LearningRunResponse(BaseModel):
     redactions_applied: int
 
 
+def _to_doc_response(doc: KnowledgeDocument) -> KnowledgeDocumentResponse:
+    return KnowledgeDocumentResponse(
+        id=doc.id,
+        tenant_id=doc.tenant_id,
+        title=doc.title,
+        content=doc.content,
+        category=doc.category,
+        source_type=doc.source_type,
+        source_ref=doc.source_ref,
+        is_active=doc.is_active,
+        updated_at=doc.updated_at,
+    )
+
+
 @router.post(
     "/knowledge/documents",
     response_model=KnowledgeDocumentResponse,
@@ -74,14 +108,98 @@ async def upsert_knowledge_document(
         category=req.category,
         source_type="manual",
     )
-    return KnowledgeDocumentResponse(
-        id=doc.id,
-        tenant_id=doc.tenant_id,
-        title=doc.title,
-        content=doc.content,
-        category=doc.category,
-        source_type=doc.source_type,
+    return _to_doc_response(doc)
+
+
+@router.get(
+    "/knowledge/documents",
+    response_model=list[KnowledgeDocumentResponse],
+    dependencies=[Depends(require_internal_auth)],
+)
+async def list_knowledge_documents(
+    category: str | None = Query(default=None, max_length=64),
+    include_inactive: bool = Query(default=True),
+    limit: int = Query(default=100, ge=1, le=300),
+    tenant_id: str = Depends(get_tenant_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[KnowledgeDocumentResponse]:
+    stmt = select(KnowledgeDocument).where(KnowledgeDocument.tenant_id == tenant_id)
+    if category:
+        stmt = stmt.where(KnowledgeDocument.category == category)
+    if not include_inactive:
+        stmt = stmt.where(KnowledgeDocument.is_active.is_(True))
+    stmt = stmt.order_by(KnowledgeDocument.updated_at.desc()).limit(limit)
+    docs = (await session.scalars(stmt)).all()
+    return [_to_doc_response(d) for d in docs]
+
+
+@router.patch(
+    "/knowledge/documents/{doc_id}",
+    response_model=KnowledgeDocumentResponse,
+    dependencies=[Depends(require_internal_auth)],
+)
+async def review_update_knowledge_document(
+    doc_id: str,
+    req: KnowledgeUpdateRequest,
+    tenant_id: str = Depends(get_tenant_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> KnowledgeDocumentResponse:
+    doc = await session.scalar(
+        select(KnowledgeDocument).where(
+            KnowledgeDocument.tenant_id == tenant_id,
+            KnowledgeDocument.id == doc_id,
+        )
     )
+    if doc is None:
+        raise NotFoundError(f"Knowledge document '{doc_id}' not found.")
+
+    text_changed = False
+    if req.title is not None:
+        doc.title = redact_pii(req.title).redacted_text.strip()
+        text_changed = True
+    if req.content is not None:
+        doc.content = redact_pii(req.content).redacted_text.strip()
+        text_changed = True
+    if req.category is not None:
+        doc.category = req.category.strip()
+        text_changed = True
+    if req.is_active is not None:
+        doc.is_active = req.is_active
+
+    if text_changed:
+        doc.content_hash = hashlib.sha256(
+            f"{doc.category}:{doc.title}\n{doc.content}".encode()
+        ).hexdigest()
+        doc.embedding_json = compute_deterministic_embedding(
+            f"{doc.title}\n{doc.content}",
+            dim=get_settings().embedding_dim,
+        )
+
+    await session.commit()
+    await session.refresh(doc)
+    return _to_doc_response(doc)
+
+
+@router.delete(
+    "/knowledge/documents/{doc_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_internal_auth)],
+)
+async def delete_knowledge_document(
+    doc_id: str,
+    tenant_id: str = Depends(get_tenant_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    doc = await session.scalar(
+        select(KnowledgeDocument).where(
+            KnowledgeDocument.tenant_id == tenant_id,
+            KnowledgeDocument.id == doc_id,
+        )
+    )
+    if doc is None:
+        raise NotFoundError(f"Knowledge document '{doc_id}' not found.")
+    await session.delete(doc)
+    await session.commit()
 
 
 @router.get("/knowledge/search", response_model=list[KnowledgeSearchHitResponse])

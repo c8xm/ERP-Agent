@@ -20,6 +20,10 @@ Industrial-grade, native multi-tenant (`tenant_id`) hexagonal architecture unify
   - **QQ / Omnichannel Auto-Reply Guards**: 2.5s sliding-window message debounce + 30-minute auto-silence whenever a human agent intervenes (`POST /api/v1/channels/langbot/events`).
   - **Offline Self-Learning & Static/Dynamic RAG**: Automatic PII redaction + static-only FAQ distillation from conversations and human edits into `knowledge_documents` (pgvector HNSW on PostgreSQL 16).
   - **Agent Skill & Plugin Bundle**: Mountable `.agents/skills/erp-agent/SKILL.md` + `plugins/erp-agent/plugin.json` (`mcp_config.json`) for Antigravity, Claude Code, Cursor, or OpenClaw.
+- **Ops Console & External Adapters (Phase 3)**:
+  - **Next.js 15 Operations Console (`web/`)**: Live KPI overview & ledger reconciliation, LangGraph L2 Approval Workbench (`interrupt()`), split-package shipment & packing photo upload, knowledge base review/audit UI, and CSAgent simulator.
+  - **Packing Photo Media API**: Tenant-isolated JPEG/PNG/WebP upload & retrieval (`/api/v1/media/packing-photos`).
+  - **First External Channel & ERP Adapters**: WeCom (企业微信, `wecom`) SHA1-verified webhook adapter (`/api/v1/channels/wecom/events`) + Odoo JSON-RPC external ERP connector (`odoo`, structurally stripping `standard_price` on public queries).
 
 ## Quick Start
 

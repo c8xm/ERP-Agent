@@ -115,6 +115,47 @@ async def langbot_auto_reply_event(
     )
 
 
+@router.post("/channels/wecom/events", response_model=AutoReplyEventResponse)
+async def wecom_auto_reply_event(
+    request: Request,
+    immediate: bool = Query(default=False),
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> AutoReplyEventResponse:
+    """WeCom (企业微信) auto-reply webhook sharing the exact same debounce & silence pipeline."""
+    raw_body = await request.body()
+    adapter = channel_registry.create(
+        "wecom",
+        callback_token=settings.wecom_token,
+        access_token=settings.wecom_access_token,
+    )
+    if not adapter.verify_webhook(dict(request.headers), raw_body):
+        raise UnauthorizedError("Invalid WeCom callback signature.")
+
+    payload: dict[str, Any] = await request.json()
+    msg = await adapter.parse_inbound(payload, default_tenant_id=settings.default_tenant_id)
+
+    @asynccontextmanager
+    async def _borrowed_session() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    orchestrator = ChannelOrchestrator(
+        silence_guard=shared_silence_guard,
+        debounce_seconds=settings.channel_debounce_seconds,
+        erp_factory=lambda s: BuiltInERPConnector(session=s),
+        session_factory=_borrowed_session,
+        adapter_resolver=lambda _name: adapter,
+    )
+    result = await orchestrator.handle_inbound(msg, immediate=immediate)
+    return AutoReplyEventResponse(
+        status=result.status,
+        reply_text=result.reply_text,
+        silence_remaining_seconds=result.silence_remaining_seconds,
+        buffered_count=result.buffered_count,
+        turn_id=result.turn_id,
+    )
+
+
 @router.post(
     "/channels/silence/activate",
     dependencies=[Depends(require_internal_auth)],
