@@ -15,6 +15,7 @@ htmlcov/
 
 # Environment & Secrets
 .env
+.env.lite
 .env.local
 .env.*.local
 *.key

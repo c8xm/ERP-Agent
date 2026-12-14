@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -10,23 +11,39 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from erp_agent.adapters.channels.onebot_v11 import OneBotV11Adapter
 from erp_agent.adapters.erp.builtin.connector import BuiltInERPConnector
 from erp_agent.api.deps import get_tenant_id, require_internal_auth
 from erp_agent.channels.guards import HumanTakeoverGuard
 from erp_agent.channels.orchestrator import ChannelOrchestrator
 from erp_agent.core.config import Settings, get_settings
 from erp_agent.core.exceptions import UnauthorizedError
-from erp_agent.db.session import get_db_session
+from erp_agent.db.session import get_db_session, get_session_factory
 from erp_agent.ports.channel import ChannelMessage
 from erp_agent.ports.erp import ERPProviderInfo
 from erp_agent.ports.registry import channel_registry, erp_registry
 
 router = APIRouter(tags=["connectors"])
 
-# Shared process-level silence guard (uses in-memory fallback unless Redis is wired)
+# Shared process-level silence guard & OneBot self-echo tracker
 shared_silence_guard = HumanTakeoverGuard(
     default_ttl_seconds=get_settings().human_takeover_silence_seconds
 )
+shared_onebot_ai_msg_ids: deque[str] = deque(maxlen=500)
+_shared_onebot_orchestrator: ChannelOrchestrator | None = None
+
+
+def _get_onebot_orchestrator(adapter: OneBotV11Adapter, settings: Settings) -> ChannelOrchestrator:
+    global _shared_onebot_orchestrator
+    if _shared_onebot_orchestrator is None:
+        _shared_onebot_orchestrator = ChannelOrchestrator(
+            silence_guard=shared_silence_guard,
+            debounce_seconds=settings.channel_debounce_seconds,
+            erp_factory=lambda s: BuiltInERPConnector(session=s),
+            session_factory=get_session_factory(),
+            adapter_resolver=lambda _name: adapter,
+        )
+    return _shared_onebot_orchestrator
 
 
 class SilenceToggleRequest(BaseModel):
@@ -146,6 +163,63 @@ async def wecom_auto_reply_event(
         session_factory=_borrowed_session,
         adapter_resolver=lambda _name: adapter,
     )
+    result = await orchestrator.handle_inbound(msg, immediate=immediate)
+    return AutoReplyEventResponse(
+        status=result.status,
+        reply_text=result.reply_text,
+        silence_remaining_seconds=result.silence_remaining_seconds,
+        buffered_count=result.buffered_count,
+        turn_id=result.turn_id,
+    )
+
+
+@router.post("/channels/onebot/events", response_model=AutoReplyEventResponse)
+async def onebot_v11_auto_reply_event(
+    request: Request,
+    immediate: bool = Query(default=False),
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> AutoReplyEventResponse:
+    """Direct NapCatQQ OneBot v11 HTTP POST webhook (zero-Docker, zero-LangBot).
+
+    - Ignores heartbeats, notices, AI self-echoes, and unmentioned group messages.
+    - Activates 30-minute silence automatically when a real human replies in QQ.
+    - Buffers bursts over 2.5s debounce window before replying via NapCatQQ HTTP API.
+    """
+    raw_body = await request.body()
+    adapter = OneBotV11Adapter(
+        api_url=settings.onebot_api_url,
+        access_token=settings.onebot_access_token,
+        webhook_secret=settings.onebot_webhook_secret,
+        group_require_at=settings.onebot_group_require_at,
+        recent_ai_message_ids=shared_onebot_ai_msg_ids,
+    )
+    if not adapter.verify_webhook(dict(request.headers), raw_body):
+        raise UnauthorizedError("Invalid OneBot v11 X-Signature.")
+
+    payload: dict[str, Any] = await request.json()
+    ignore, reason = adapter.should_ignore_event(payload)
+    if ignore:
+        return AutoReplyEventResponse(status=reason)
+
+    msg = await adapter.parse_inbound(payload, default_tenant_id=settings.default_tenant_id)
+
+    if immediate:
+
+        @asynccontextmanager
+        async def _borrowed_session() -> AsyncIterator[AsyncSession]:
+            yield session
+
+        orchestrator = ChannelOrchestrator(
+            silence_guard=shared_silence_guard,
+            debounce_seconds=settings.channel_debounce_seconds,
+            erp_factory=lambda s: BuiltInERPConnector(session=s),
+            session_factory=_borrowed_session,
+            adapter_resolver=lambda _name: adapter,
+        )
+    else:
+        orchestrator = _get_onebot_orchestrator(adapter, settings)
+
     result = await orchestrator.handle_inbound(msg, immediate=immediate)
     return AutoReplyEventResponse(
         status=result.status,

@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     langbot_webhook_secret: str = "dev-langbot-webhook-secret"
     langbot_outbound_url: str | None = None
 
+    # === Lite Mode: Direct OneBot v11 (NapCatQQ -> ERP-Agent without LangBot/Docker) ===
+    onebot_api_url: str | None = None
+    onebot_access_token: str | None = None
+    onebot_webhook_secret: str = ""
+    onebot_group_require_at: bool = True
+    auto_init_sqlite: bool = True
+
     # === Phase 3: External WeCom & Odoo Adapters ===
     wecom_corp_id: str | None = None
     wecom_token: str = "dev-wecom-callback-token"

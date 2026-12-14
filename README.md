@@ -27,6 +27,25 @@ Industrial-grade, native multi-tenant (`tenant_id`) hexagonal architecture unify
 
 ## Quick Start
 
+### Option A: Zero-Docker Windows Lite Mode (Direct NapCatQQ OneBot v11)
+
+No Docker, PostgreSQL, Redis, MinIO, or LangBot required — runs directly on local SQLite WAL:
+
+```powershell
+# 1. Optional: seed sample SKUs/stock or import your Excel stock sheet
+uv run python scripts/seed_demo_data.py
+# or: uv run python scripts/import_excel_inventory.py "C:\path\to\stock.xlsx"
+
+# 2. Launch ERP-Agent Lite (auto-creates .env.lite & SQLite DB)
+.\scripts\start_qq_lite.ps1
+```
+
+In NapCatQQ WebUI (scan QR code with your phone), configure OneBot v11:
+- **HTTP Post URL**: `http://127.0.0.1:8000/api/v1/channels/onebot/events`
+- **HTTP Server**: `http://127.0.0.1:3000` (matches `ONEBOT_API_URL` in `.env.lite`)
+
+### Option B: Full Production Docker Stack
+
 ```bash
 cp .env.example .env
 

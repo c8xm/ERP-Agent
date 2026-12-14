@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from erp_agent import __version__
 from erp_agent.adapters.channels.langbot_proxy import LangBotProxyAdapter
+from erp_agent.adapters.channels.onebot_v11 import OneBotV11Adapter
 from erp_agent.adapters.channels.wecom import WeComChannelAdapter
 from erp_agent.adapters.erp.builtin.connector import register_builtin_erp
 from erp_agent.adapters.erp.odoo import register_odoo_erp
 from erp_agent.api.v1.router import v1_router
 from erp_agent.core.config import get_settings
 from erp_agent.core.exceptions import ERPAgentError
+from erp_agent.db.base import Base
+from erp_agent.db.session import get_engine
 from erp_agent.mcp.server import router as mcp_router
 from erp_agent.ports.registry import channel_registry
 
@@ -32,6 +39,26 @@ def register_default_adapters() -> None:
             "wecom",
             lambda **kwargs: WeComChannelAdapter(**kwargs),
         )
+    if not channel_registry.has("onebot_v11"):
+        channel_registry.register(
+            "onebot_v11",
+            lambda **kwargs: OneBotV11Adapter(**kwargs),
+        )
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    if settings.auto_init_sqlite and settings.database_url.startswith("sqlite"):
+        # Ensure parent directory exists for file-backed SQLite Lite mode
+        if ":///" in settings.database_url:
+            db_path = settings.database_url.split(":///", 1)[1]
+            if db_path and db_path != ":memory:":
+                Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        engine = get_engine()
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    yield
 
 
 def create_app() -> FastAPI:
@@ -41,6 +68,7 @@ def create_app() -> FastAPI:
         title="ERP-Agent v3 Commerce Hub",
         version=__version__,
         description="Omnichannel + Multi-ERP Pluggable AI Commerce Hub (Hexagonal, Multi-Tenant)",
+        lifespan=_lifespan,
     )
 
     settings = get_settings()
