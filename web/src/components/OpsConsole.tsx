@@ -33,7 +33,7 @@ type TabKey = "overview" | "approvals" | "shipments" | "knowledge" | "simulator"
 const DEFAULT_CFG: ConnectionConfig = {
   baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000",
   tenantId: "default",
-  internalApiKey: "dev-internal-ops-key",
+  internalApiKey: "",
 };
 
 export function OpsConsole() {
@@ -329,6 +329,7 @@ export function OpsConsole() {
         {/* Sidebar Navigation */}
         <aside className="md:w-60 shrink-0">
           <nav className="bg-white border border-slate-200 rounded-xl p-2 space-y-1">
+            <a href="/customer-service" className="block px-3 py-3 font-semibold text-sm text-teal-800 hover:bg-teal-50 rounded-lg">KTR 客服工作台 ↗</a>
             {navItems.map((item) => {
               const active = tab === item.key;
               return (

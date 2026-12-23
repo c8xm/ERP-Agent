@@ -61,3 +61,62 @@ async def feedback(
         get_settings().human_takeover_silence_seconds,
     )
     return {"status": "recorded"}
+
+
+@router.get("/metrics")
+async def metrics(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depends(get_db_session)):
+    import re
+    from collections import Counter
+    from datetime import timedelta
+
+    from sqlalchemy import func
+
+    from erp_agent.db.base import utcnow
+    from erp_agent.db.models import KnowledgeDocument, Usage
+
+    since = utcnow() - timedelta(days=7)
+    rows = (
+        await db.execute(
+            select(ConversationTurn, ReplyDraft)
+            .join(ReplyDraft)
+            .where(ConversationTurn.tenant_id == tenant, ConversationTurn.created_at >= since)
+        )
+    ).all()
+    replied = [t for t, d in rows if d.status == "replied"]
+    corrected = sum(
+        bool(t.human_edited_reply and t.human_edited_reply != t.ai_draft) for t in replied
+    )
+    misses = Counter(
+        re.sub(r"[？?！!，。\s]+", "", t.user_message.lower())[:120]
+        for t, d in rows
+        if d.score < get_settings().rag_auto_threshold and d.status != "handoff" and t.user_message
+    )
+    docs = await db.scalar(
+        select(func.count())
+        .select_from(KnowledgeDocument)
+        .where(
+            KnowledgeDocument.tenant_id == tenant,
+            KnowledgeDocument.is_active.is_(True),
+            KnowledgeDocument.source_type.in_(("approved", "manual")),
+        )
+    )
+    tokens, cost = (
+        await db.execute(
+            select(func.sum(Usage.tokens), func.sum(Usage.cost)).where(
+                Usage.tenant_id == tenant, Usage.created_at >= since
+            )
+        )
+    ).one()
+    return dict(
+        total=len(rows),
+        auto=len(replied) / max(1, len(rows)),
+        corrected=corrected / max(1, len(replied)),
+        handoff=sum(d.status == "handoff" for _, d in rows) / max(1, len(rows)),
+        unanswered=misses.most_common(20),
+        documents=docs,
+        tokens=tokens or 0,
+        cost=cost,
+        mode=get_settings().qq_reply_mode
+        if get_settings().auto_reply_enabled
+        else ("observe" if get_settings().qq_reply_mode == "observe" else "draft"),
+    )

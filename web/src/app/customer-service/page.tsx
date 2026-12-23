@@ -1,0 +1,102 @@
+"use client";
+
+import { useState } from "react";
+import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from "lucide-react";
+
+type Row = { id:string; question:string; answer:string; status:string; score?:number;
+  confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[] };
+type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number;
+  documents:number; unanswered:[string,number][]; tokens:number; cost:number|null };
+type Version = {id:string; version:number; item:string; reviewer:string; created_at:string};
+const names:Record<string,string>={draft:"待确认", handoff:"需人工", replied:"已回复", edited:"已纠正",
+  adopted:"已采纳", pending:"待审核", failed:"发送失败", unknown:"回执未知", silenced:"已静默",sending:"发送中"};
+const modes:Record<string,string>={draft:"草稿模式",auto:"自动模式",observe:"观察模式"};
+const button="rounded-lg px-4 min-h-11 inline-flex items-center justify-center gap-2 text-sm font-medium transition hover:-translate-y-0.5 active:translate-y-0 motion-reduce:transform-none disabled:opacity-60";
+const primary=button+" bg-teal-800 hover:bg-teal-900 text-white";
+const plain=button+" bg-white border border-slate-200 hover:border-teal-600";
+const field="rounded-lg border border-slate-300 p-3 outline-teal-700 w-full text-sm leading-6";
+
+export default function CustomerService(){
+  const [key,setKey]=useState(""), [tenant,setTenant]=useState("default");
+  const [stats,setStats]=useState<Stats>(),[drafts,setDrafts]=useState<Row[]>([]);
+  const [reviews,setReviews]=useState<Row[]>([]),[versions,setVersions]=useState<Version[]>([]);
+  const [tab,setTab]=useState(0), [focus,setFocus]=useState<Row>();
+  const [q,setQ]=useState(""),[a,setA]=useState(""),[message,setMessage]=useState("");
+  const [busy,setBusy]=useState(false);
+  const list=tab===0?drafts:reviews;
+  function choose(row?:Row){
+    setFocus(row);setQ(row?.question||"");setA(row?.answer||"");
+  }
+  async function api(path:string,body?:object){
+    const response=await fetch("http://127.0.0.1:8000/api/v1/"+path,{
+      headers:{"X-Internal-API-Key":key,"X-Tenant-ID":tenant,"Content-Type":"application/json"},
+      cache:"no-store",method:body?"POST":"GET",body:body?JSON.stringify(body):undefined
+    });
+    if(!response.ok) throw new Error(response.status===401?"管理密钥无效":
+      response.status===422?"请检查内容是否可复用并移除动态信息":"操作失败，请刷新后重试");
+    return response.json();
+  }
+  async function refresh(path?:string,body?:object){
+    setBusy(true);setMessage("");
+    try{
+      if(path) await api(path,body||{});
+      const [d,r,s,v]=await Promise.all(["drafts","reviews","drafts/metrics","reviews/versions"].map(p=>api(p)));
+      setDrafts(d);setReviews(r);setStats(s);setVersions(v);
+      choose((tab===0?d:r)[0]);setMessage(path?"已保存":"已同步");
+    }catch(error){setMessage(error instanceof Error?error.message:"无法连接本机服务")}
+    finally{setBusy(false)}
+  }
+  function reset(){setStats(undefined);setDrafts([]);setReviews([]);setVersions([]);choose();setMessage("")}
+  function review(action:string){void refresh("reviews/"+focus?.id,{question:q,answer:a,action})}
+  return <main className="mx-auto max-w-7xl px-4 md:px-8 pb-12">
+    <header className="flex flex-wrap items-center justify-between gap-4 py-6 border-b border-slate-200">
+      <div className="flex items-center gap-3"><span className="bg-teal-800 p-3 rounded-xl text-white"><Headphones/></span>
+        <div><h1 className="font-semibold text-xl">KTR 客服工作台</h1>
+          <div className="text-sm text-teal-800">{stats?modes[stats.mode]:"等待连接"}</div></div></div>
+      <a href="/" className={plain}><ArrowLeft size={16}/>运营中枢</a>
+    </header>
+    <form onSubmit={e=>{e.preventDefault();void refresh()}} className="flex flex-wrap items-end gap-3 py-5">
+      <label className="text-sm w-full sm:w-40">租户<input className={field} required value={tenant}
+        onChange={e=>{reset();setTenant(e.target.value)}}/></label>
+      <label className="text-sm w-full sm:w-72">管理密钥<input className={field} type="password" required autoComplete="off"
+        value={key} onChange={e=>{reset();setKey(e.target.value)}}/></label>
+      <button disabled={busy} className={primary}><RefreshCw size={16}/>{busy?"同步中":stats?"刷新队列":"连接本机服务"}</button>
+      {stats&&<button type="button" className={plain} onClick={()=>{reset();setKey("")}}>断开</button>}
+      <span role="status" className="text-sm py-3 text-slate-600">{message}</span>
+    </form>
+    {stats&&<section aria-label="近七日咨询指标" className="grid grid-cols-2 md:grid-cols-5 gap-5 bg-slate-900 text-white rounded-xl p-6">
+      {[["近 7 日咨询",stats.total],["自动回复率",stats.auto],["转人工率",stats.handoff],["被纠正率",stats.corrected],["有效知识",stats.documents]].map(([title,value],i)=>
+        <div key={title}><div className="text-sm text-slate-300">{title}</div><strong className="text-2xl font-medium">{i>0&&i<4?(Number(value)*100).toFixed(1)+"%":value}</strong></div>)}
+    </section>}
+    <nav className="flex flex-wrap gap-2 my-4" aria-label="客服队列">{["会话 "+drafts.length,"知识审核 "+reviews.length,"未命中 Top 20","知识版本"].map((label,i)=>
+      <button key={i} aria-pressed={i===tab} className={tab===i?primary:plain}
+        onClick={()=>{setTab(i);choose((i===0?drafts:reviews)[0])}}>{label}</button>)}</nav>
+    {!stats?<div className="text-center bg-white border rounded-xl py-24 px-5"><ShieldCheck className="mx-auto text-teal-700 mb-4" size={38}/>
+      <h2 className="font-semibold text-lg">连接后查看客户咨询与待审核知识</h2>
+      <p className="text-slate-600 mt-2 text-sm">使用本机 .env 中的 INTERNAL_API_KEY，密钥只在本页内存中使用。</p></div>:
+    tab<2?<section className="grid md:grid-cols-[320px_1fr] bg-white rounded-xl border overflow-hidden min-h-96">
+      <aside className="md:border-r max-h-72 md:max-h-[65vh] overflow-auto">
+        {tab===1&&<button disabled={busy} className={plain+" m-3"} onClick={()=>refresh("learning/run")}>提取候选问答</button>}
+        {list.map(row=><button key={row.id} onClick={()=>choose(row)} className={"block w-full text-left p-4 border-b hover:bg-slate-50 "+(focus?.id===row.id?"bg-teal-50 border-l-4 border-l-teal-700":"")}>
+          <span className="text-xs text-teal-800">{names[row.status]||row.status} · {row.adapter||"人工证据"}</span>
+          <span className="block truncate mt-1 text-sm font-medium">{row.question}</span></button>)}</aside>
+      {focus?<div className="p-5 md:p-7 space-y-4 min-w-0">
+        <div className="text-sm text-slate-600 break-all">{focus.conversation||"待审核问答"} · {tab?"配对":"检索"}分数 {Number(focus.score??focus.confidence).toFixed(2)}</div>
+        <label className="block text-sm">客户问题<textarea readOnly={!tab} className={field} value={q} onChange={e=>setQ(e.target.value)}/></label>
+        <label className="block text-sm">{tab?"知识答案":"最终回复"}<textarea className={field} rows={6} value={a} onChange={e=>setA(e.target.value)}/></label>
+        <div className="flex flex-wrap gap-2">{tab?<><button className={primary} disabled={busy} onClick={()=>review("approve")}>批准入库</button>
+          <button className={plain} disabled={busy} onClick={()=>review("edit")}>保存修改</button>
+          <button className={plain} disabled={busy} onClick={()=>review("reject")}>驳回</button></>:
+          <><button className={primary} disabled={!a} onClick={()=>navigator.clipboard.writeText(a).then(()=>setMessage("已复制，请在 QQ 核对后发送"),()=>setMessage("复制失败，请手动复制"))}><Clipboard size={16}/>复制回复</button>
+          <button className={plain} disabled={busy||!a.trim()} onClick={()=>refresh("drafts/"+focus.id+"/feedback",{text:a})}>记录已人工发送的回复</button></>}</div>
+        <details className="text-sm text-slate-600 break-all"><summary>来源编号</summary>{(focus.sources||focus.evidence||[]).join(" / ")||"暂无引用"}</details>
+      </div>:<div className="m-auto p-10 text-slate-500 text-center"><Inbox className="mx-auto mb-2"/>当前队列为空</div>}
+    </section>:tab===2?<section><h2>近 7 日未命中问题</h2>
+      <p className="text-sm text-slate-600 py-3">模型用量 {stats.tokens} tokens · 估算费用 {stats.cost?.toFixed(4)??"未配置单价"}</p>
+      {stats.unanswered.length===0&&"暂无未命中问题"}
+      {stats.unanswered.map(([text,n])=><div key={text} className="flex justify-between p-4 border-b gap-5"><span className="break-all">{text}</span><b>{n}</b></div>)}</section>:
+      <section>{!versions.length&&"尚无已发布版本"}{versions.map(v=><div key={v.id} className="flex flex-wrap items-center gap-3 border-b py-3">
+        <span>{v.item.slice(0,10)} · 第 {v.version} 版 · {new Date(v.created_at).toLocaleString()}</span>
+        <button disabled={busy} className={plain} onClick={()=>{if(confirm("将此版本恢复为当前知识？"))void refresh("reviews/versions/"+v.id+"/restore")}}>恢复此版本</button></div>)}</section>}
+  </main>
+}
