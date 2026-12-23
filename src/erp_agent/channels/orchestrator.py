@@ -145,6 +145,7 @@ class ChannelOrchestrator:
                 erp=erp,
                 session=session,
                 llm=self._llm,
+                private_draft=agg.adapter_name == "qq_uia" and not agg.is_group,
             )
             state = (
                 {}

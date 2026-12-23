@@ -97,7 +97,9 @@ class OpenAIProvider:
             "temperature": c.llm_temperature,
             "max_tokens": c.llm_max_output_tokens,
         }
-        if c.llm_provider == "deepseek":
+        if c.llm_provider == "deepseek" or (
+            c.llm_provider == "doubao" and c.llm_model.startswith("doubao-seed-2-2-turbo-")
+        ):
             payload["thinking"] = {"type": "disabled"}
         hold = len((system + clean).encode()) + 128 + c.llm_max_output_tokens
         async with httpx.AsyncClient(

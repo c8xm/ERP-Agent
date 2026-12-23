@@ -62,3 +62,9 @@ QQ_REPLY_MODE 可用 observe、draft、auto。默认 draft 仅生成草稿。正
 | M10 | test_metrics.py，npm.cmd --prefix web run build |
 | M11 | test_service_start.py |
 | M12 | uv run --frozen pytest |
+
+## 豆包私聊草稿
+
+在本机 .env 中设置 LLM_PROVIDER=doubao、LLM_BASE_URL=https://ark.cn-beijing.volces.com/api/v3、LLM_MODEL=doubao-seed-2-2-turbo-261215 和 LLM_API_KEY。使用已开通的模型版本。保持 QQ_REPLY_MODE=draft 和 AUTO_REPLY_ENABLED=false，重启后端。
+
+QQ 桌面私聊无可靠知识时，仅把本地选出的追问主题发给模型，例如“设备型号和当前系统版本”。无结果时使用本地问句。订单和报价走 ERP，投诉退款交给人工。草稿不作为发件回执。

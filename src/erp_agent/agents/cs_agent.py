@@ -55,11 +55,13 @@ class CSAgent:
         erp: BaseERPConnector,
         session: AsyncSession,
         llm: Any | None = None,
+        private_draft: bool = False,
     ) -> None:
         self._tenant_id = tenant_id
         self._erp = erp
         self._toolbox = ERPMCPToolbox(tenant_id=tenant_id, erp=erp, session=session)
         self._llm = llm
+        self._private_draft = private_draft
         self._session = session
         self._graph = self._build_graph()
 
@@ -194,10 +196,58 @@ class CSAgent:
             "tools_called": tools_called,
         }
 
+    async def _clarify_private(self, state: CSAgentState) -> dict[str, Any]:
+        # No evidence: send only a local topic label, never a transcript, to the provider.
+        topics = {
+            "固件|刷机|升级|更新": "设备型号和当前系统版本",
+            "黑屏|屏幕|开机|死机|卡住": "设备型号和开机时的现象",
+            "摇杆|按键|触屏": "设备型号和具体失灵的位置",
+            "充电|电池|续航": "设备型号和充电指示灯状态",
+            "维修|返修|寄回|寄给|寄到|售后": "设备型号和售后问题",
+            "颜色|材质|配置|型号": "感兴趣的型号和配置",
+        }
+        topic = next(
+            (label for pat, label in topics.items() if re.search(pat, state["user_text"])),
+            "掌机型号和具体需求",
+        )
+        fallback = f"您好，方便说一下{topic}吗？"
+        cfg = get_settings()
+        if cfg.llm_api_key:
+            text = await OpenAIProvider(self._session, cfg).complete(
+                self._tenant_id,
+                state["external_user_id"],
+                "clarification",
+                "你是掌机客服。只写一句简短礼貌的中文追问，只询问给定事项，"
+                "不提供建议、结论、承诺或联系方式，不要求个人信息，以问号结尾。",
+                topic,
+            )
+            if (
+                text
+                and len(text) <= 80
+                and text.endswith(("？", "?"))
+                and not re.search(
+                    r"电话|地址|姓名|订单|单号|费用|价格|保证|寄到|拆机|刷机|http|@|\[|[0-9]", text
+                )
+            ):
+                return {"reply_text": text}
+        return {"reply_text": fallback}
+
     async def _node_compose_reply(self, state: CSAgentState) -> dict[str, Any]:
         cfg = get_settings()
         hits = state.get("static_hits") or []
         failed = False
+        if self._private_draft and (not hits or hits[0]["score"] < cfg.rag_auto_threshold):
+            question = state["user_text"]
+            if _ORDER_KW.search(question) or _STOCK_PRICE_KW.search(question):
+                if not any(
+                    state.get(k)
+                    for k in ("orders", "stock_snapshots", "price_quotes", "sku_matches")
+                ):
+                    return {"reply_text": "您好，我先帮您核实一下，稍后由人工客服回复。"}
+            elif question.strip("！!？?。 ") in {"你好", "您好", "在吗", "在不在", "哈喽"}:
+                return {"reply_text": "您好，在的。请问您想咨询哪款掌机，还是需要售后帮助？"}
+            else:
+                return await self._clarify_private(state)
         if (
             (self._llm or cfg.llm_api_key)
             and hits
