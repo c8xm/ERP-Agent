@@ -32,6 +32,7 @@ class Binding(BaseModel):
 
 
 class Change(BaseModel):
+    display_name: str = Field(default="", max_length=80)
     view: Nonce
     grant: Nonce
     message_id: Nonce
@@ -136,6 +137,7 @@ async def change(
         if not data.text.strip():
             raise HTTPException(422, "Expected a customer message")
         event = VisibleMessage(
+            display_name=data.display_name,
             kind="private",
             peer=bound.peer,
             sender=bound.peer,

@@ -272,6 +272,7 @@ async def release_silence(
 
 
 class VisibleMessage(BaseModel):
+    display_name: str = Field(default="", max_length=80)
     kind: str = Field(pattern="^(private|group)$")
     sender: str = Field(pattern="^[0-9]+$")
     peer: str = Field(pattern="^[0-9]+$")
@@ -305,6 +306,7 @@ async def uia_event(
         default_tenant_id=settings.default_tenant_id,
     )
     msg.adapter_name = "qq_uia"
+    msg.sender_name = event.display_name or None
     reason = await ingest(session, msg, settings)
     if reason:
         return {"status": reason}

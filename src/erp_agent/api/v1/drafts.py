@@ -18,12 +18,23 @@ class FinalAnswer(BaseModel):
 
 
 @router.get("")
-async def drafts(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depends(get_db_session)):
+async def drafts(
+    tenant: str = Depends(get_tenant_id),
+    db: AsyncSession = Depends(get_db_session),
+    pending_human: bool = False,
+):
+    filters = [ConversationTurn.tenant_id == tenant, ReplyDraft.tenant_id == tenant]
+    if pending_human:
+        filters.append(ConversationTurn.metadata_json["needs_human"].as_boolean().is_(True))
     rows = await db.execute(
         select(ConversationTurn, ReplyDraft)
         .join(ReplyDraft)
-        .where(ConversationTurn.tenant_id == tenant)
-        .order_by(ConversationTurn.created_at.desc())
+        .where(*filters)
+        .order_by(
+            ConversationTurn.created_at.asc()
+            if pending_human
+            else ConversationTurn.created_at.desc()
+        )
         .limit(200)
     )
     return [
@@ -34,12 +45,36 @@ async def drafts(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depend
             conversation=t.conversation_id,
             adapter=d.adapter,
             status=d.status,
+            needs_human=t.metadata_json.get("needs_human", False),
+            human_reason=t.metadata_json.get("human_reason"),
+            qq_label=t.metadata_json.get("qq_label"),
+            qq_number=t.external_user_id
+            if d.adapter in ("onebot_v11", "qq_uia") and t.external_user_id.isdigit()
+            else None,
             score=d.score,
             evidence=d.evidence,
             created_at=t.created_at,
         )
         for t, d in rows
     ]
+
+
+@router.post("/{key}/resolve")
+async def resolve(
+    key: str, tenant: str = Depends(get_tenant_id), db: AsyncSession = Depends(get_db_session)
+):
+    from erp_agent.db.base import utcnow
+
+    turn = await db.get(ConversationTurn, key)
+    if not turn or turn.tenant_id != tenant or not turn.metadata_json.get("needs_human"):
+        raise HTTPException(404)
+    turn.metadata_json = {
+        **turn.metadata_json,
+        "needs_human": False,
+        "resolved_at": utcnow().isoformat(),
+    }
+    await db.commit()
+    return {"status": "resolved"}
 
 
 @router.post("/{key}/feedback")
@@ -111,7 +146,10 @@ async def metrics(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depen
         total=len(rows),
         auto=len(replied) / max(1, len(rows)),
         corrected=corrected / max(1, len(replied)),
-        handoff=sum(d.status == "handoff" for _, d in rows) / max(1, len(rows)),
+        handoff=sum(
+            bool(t.metadata_json.get("human_reason")) or d.status == "handoff" for t, d in rows
+        )
+        / max(1, len(rows)),
         unanswered=misses.most_common(20),
         documents=docs,
         tokens=tokens or 0,

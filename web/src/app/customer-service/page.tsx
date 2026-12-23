@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from "lucide-react";
 
 type Row = { id:string; question:string; answer:string; status:string; score?:number;
+  needs_human?:boolean; human_reason?:string; qq_number?:string; qq_label?:string; created_at?:string;
   confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[] };
 type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number;
   documents:number; unanswered:[string,number][]; tokens:number; cost:number|null };
@@ -29,6 +30,7 @@ export default function CustomerService(){
   const [tab,setTab]=useState(0), [focus,setFocus]=useState<Row>();
   const [q,setQ]=useState(""),[a,setA]=useState(""),[message,setMessage]=useState("");
   const [busy,setBusy]=useState(false);
+  const [tasks,setTasks]=useState<Row[]>([]),[onlyHuman,setOnlyHuman]=useState(false);
   const [watch,setWatch]=useState<Watch>(), [owner,setOwner]=useState(""), [peer,setPeer]=useState("");
   const connected=!!stats;
   useEffect(()=>{
@@ -38,10 +40,11 @@ export default function CustomerService(){
       if(polling)return;
       polling=true;
       try{
-        const [rows,metrics]=await Promise.all([api("drafts"),api("drafts/metrics")]);
+        const [rows,metrics,todo]=await Promise.all([api("drafts"),api("drafts/metrics"),api("drafts?pending_human=true")]);
         if(!active)return;
-        setStats(metrics);setDrafts(rows);
-        if(tab===0&&!focus&&rows.length)choose(rows[0]);
+        setStats(metrics);setDrafts(rows);setTasks(todo);
+        const queue=onlyHuman?todo:rows;
+        if(tab===0&&!focus&&queue.length)choose(queue[0]);
         if(tenant==="default"){
           const status=await api("channels/uia/watch");
           if(active)setWatch(status);
@@ -53,7 +56,7 @@ export default function CustomerService(){
     const timer=setInterval(poll,2500);
     return ()=>{active=false;clearInterval(timer)};
     // Keep the selected draft and unsaved edits intact while new rows arrive.
-  },[connected,busy,key,tenant,tab,focus?.id]);
+  },[connected,busy,key,tenant,tab,focus?.id,onlyHuman]);
   useEffect(()=>{setPeer("")},[watch?.view]);
   async function bindChat(stop=false){
     setBusy(true);setMessage("");
@@ -66,7 +69,7 @@ export default function CustomerService(){
     }catch{setMessage("绑定操作失败，请核对号码、排除名单、窗口和草稿模式，再重试。")}
     finally{setBusy(false)}
   }
-  const list=tab===0?drafts:reviews;
+  const list=tab===0?(onlyHuman?tasks:drafts):reviews;
   function choose(row?:Row){
     setFocus(row);setQ(row?.question||"");setA(row?.answer||"");
   }
@@ -83,13 +86,13 @@ export default function CustomerService(){
     setBusy(true);setMessage("");
     try{
       if(path) await api(path,body||{});
-      const [d,r,s,v]=await Promise.all(["drafts","reviews","drafts/metrics","reviews/versions"].map(p=>api(p)));
-      setDrafts(d);setReviews(r);setStats(s);setVersions(v);
-      choose((tab===0?d:r)[0]);setMessage(path?"已保存":"已同步");
+      const [d,r,s,v,t]=await Promise.all(["drafts","reviews","drafts/metrics","reviews/versions","drafts?pending_human=true"].map(p=>api(p)));
+      setDrafts(d);setReviews(r);setStats(s);setVersions(v);setTasks(t);
+      choose((tab===0?(onlyHuman?t:d):r)[0]);setMessage(path?"已保存":"已同步");
     }catch(error){setMessage(error instanceof Error?error.message:"无法连接本机服务")}
     finally{setBusy(false)}
   }
-  function reset(){setWatch(undefined);setOwner("");setPeer("");setStats(undefined);setDrafts([]);setReviews([]);setVersions([]);choose();setMessage("")}
+  function reset(){setTasks([]);setOnlyHuman(false);setWatch(undefined);setOwner("");setPeer("");setStats(undefined);setDrafts([]);setReviews([]);setVersions([]);choose();setMessage("")}
   function review(action:string){void refresh("reviews/"+focus?.id,{question:q,answer:a,action})}
   async function history(){
     setBusy(true);
@@ -138,9 +141,12 @@ export default function CustomerService(){
       {[["近 7 日咨询",stats.total],["自动回复率",stats.auto],["转人工率",stats.handoff],["被纠正率",stats.corrected],["有效知识",stats.documents]].map(([title,value],i)=>
         <div key={title}><div className="text-sm text-slate-300">{title}</div><strong className="text-2xl font-medium">{i>0&&i<4?(Number(value)*100).toFixed(1)+"%":value}</strong></div>)}
     </section>}
-    <nav className="flex flex-wrap gap-2 my-4" aria-label="客服队列">{["会话 "+drafts.length,"知识审核 "+reviews.length,"未命中 Top 20","知识版本"].map((label,i)=>
-      <button key={i} aria-pressed={i===tab} className={tab===i?primary:plain}
-        onClick={()=>{setTab(i);choose((i===0?drafts:reviews)[0])}}>{label}</button>)}</nav>
+    <nav className="flex flex-wrap gap-2 my-4" aria-label="客服队列">
+      <button aria-pressed={onlyHuman} className={onlyHuman?primary:plain}
+        onClick={()=>{setTab(0);setOnlyHuman(true);choose(tasks[0])}}>人工待办 {tasks.length}{tasks.length===200?"+":""}</button>
+      {["会话 "+drafts.length,"知识审核 "+reviews.length,"未命中 Top 20","知识版本"].map((label,i)=>
+      <button key={i} aria-pressed={!onlyHuman&&i===tab} className={!onlyHuman&&tab===i?primary:plain}
+        onClick={()=>{setOnlyHuman(false);setTab(i);choose((i===0?drafts:reviews)[0])}}>{label}</button>)}</nav>
     {stats&&tab===1&&tenant==="default"&&<form className="mb-4 rounded-xl border bg-white p-5 flex flex-wrap items-end gap-3"
       onSubmit={e=>{e.preventDefault();void history()}}>
       <label className="text-sm">导出账号的本人 QQ 号<input className={field} required pattern="[1-9][0-9]{4,11}" autoComplete="off" value={owner} onChange={e=>setOwner(e.target.value)}/></label>
@@ -155,8 +161,14 @@ export default function CustomerService(){
         {tab===1&&<button disabled={busy} className={plain+" m-3"} onClick={()=>refresh("learning/run")}>提取候选问答</button>}
         {list.map(row=><button key={row.id} onClick={()=>choose(row)} className={"block w-full text-left p-4 border-b hover:bg-slate-50 "+(focus?.id===row.id?"bg-teal-50 border-l-4 border-l-teal-700":"")}>
           <span className="text-xs text-teal-800">{names[row.status]||row.status} · {row.adapter||row.sources?.find(s=>s.startsWith("历史")||s==="群友回答")||"人工证据"}</span>
+          {row.needs_human&&<span className="block truncate mt-1 text-sm text-amber-900">{row.qq_label||"待核实名称"} · {row.qq_number||"号码未提供"}</span>}
           <span className="block truncate mt-1 text-sm font-medium">{row.question}</span></button>)}</aside>
       {focus?<div className="p-5 md:p-7 space-y-4 min-w-0">
+        {focus.needs_human&&<div className="rounded-xl p-4 bg-amber-50 text-amber-950 break-words">
+          <strong>{focus.human_reason} · {focus.qq_label||"昵称未提供"}</strong>
+          <p className="text-sm my-2">QQ 号 {focus.qq_number||"渠道未提供"} · {focus.adapter==="qq_uia"?"按人工绑定号码跟进":"按消息来源跟进"}</p>
+          <button className={plain} disabled={busy} onClick={()=>refresh("drafts/"+focus.id+"/resolve")}>标记已处理</button>
+        </div>}
         <div className="text-sm text-slate-600 break-all">{focus.conversation||"待审核问答"} · {tab?"配对":"检索"}分数 {Number(focus.score??focus.confidence).toFixed(2)}</div>
         <label className="block text-sm">客户问题<textarea readOnly={!tab} className={field} value={q} onChange={e=>setQ(e.target.value)}/></label>
         <label className="block text-sm">{tab?"知识答案":"最终回复"}<textarea className={field} rows={6} value={a} onChange={e=>setA(e.target.value)}/></label>

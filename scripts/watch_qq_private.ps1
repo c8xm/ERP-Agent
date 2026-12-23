@@ -142,6 +142,10 @@ while ($true) {
         if ($verify.status -ne 'ready' -or (Get-ViewKey $verify.layout) -cne $key) { throw 'View changed' }
         $latest = @(Find-QQClass ($verify.layout.list[0].FindAll($scope,$any)) 'message')
         if (!$latest.Count -or ($latest[-1].GetRuntimeId() -join '.') -cne $cursor) { continue }
+        if (!$pending.own) {
+            $name = $verify.layout.title[0].Current.Name.Trim()
+            if ($name.Length -le 80) { $pending.display_name = $name }
+        }
         $null = Send-LocalEvent change $pending
         $pending = $null
     } catch {

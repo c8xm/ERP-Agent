@@ -16,6 +16,7 @@ from erp_agent.channels.delivery_policy import (
     muted,
     persist_silence,
     sensitive,
+    specialist_draft,
 )
 from erp_agent.channels.guards import AggregatedMessage, HumanTakeoverGuard, MessageDebouncer
 from erp_agent.channels.ingestion import token
@@ -162,6 +163,7 @@ class ChannelOrchestrator:
             if agg.is_group and (state.get("orders") or state.get("price_quotes")):
                 reply_text = ""
             status, score = decide(agg, state, reply_text)
+            reason, reply_text = specialist_draft(agg, state, status, score, reply_text)
             if status == "sending":
                 # Never automatically forward a generated paraphrase or ERP context.
                 reply_text = redact_pii(state["static_hits"][0]["content"]).redacted_text
@@ -181,6 +183,11 @@ class ChannelOrchestrator:
                     "message_ids": agg.message_ids,
                     "adapter": agg.adapter_name,
                     "tools_called": state.get("tools_called", []),
+                    "needs_human": bool(reason),
+                    "human_reason": reason,
+                    "qq_label": redact_pii(agg.sender_name or "").redacted_text[:80]
+                    if reason
+                    else None,
                 },
             )
             session.add(turn)

@@ -66,6 +66,13 @@ QQ_REPLY_MODE 可用 observe、draft、auto。默认 draft 仅生成草稿。正
 | M14 | test_qq_inspector.py，另按下方说明单次校准 |
 | M15 | test_qq_watch.py、test_qq_inspector.py 和 npm.cmd --prefix web run typecheck -- --incremental false |
 | M16 | test_history.py、test_ingestion.py、test_learning_rag_pipeline.py |
+| M17 | test_specialist_queue.py、test_delivery.py、test_qq_watch.py |
+
+## 人工待办
+
+在客服工作台选择“人工待办”，按时间先后处理知识不足、专业技术问题、敏感咨询或模型无法可靠回答的问题。待办显示客户的 QQ 昵称或备注、可用号码、来源会话及原因。QQNT 的号码来自本人手工绑定，群成员号码来自结构化消息。无号码时显示未提供，不把开放平台 OpenID 当成 QQ 号。个人标识只供本机跟进，不能作为知识答案。
+
+待人工核实的问题使用 KTR 客服口吻草拟回复，不承诺处理结果。群内草稿引导客户私聊，不公开身份和订单。请在 QQ 手工发送并自行核实。完成后点击“标记已处理”，仅关闭本机待办，不修改 QQ 联系人备注、不产生发送回执、不自动学习。工作台一次加载最早的 200 条未处理问题。
 
 ## 导入这一个账号的历史会话
 
