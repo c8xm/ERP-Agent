@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from erp_agent.agents.cs_agent import CSAgent
@@ -15,6 +14,7 @@ from erp_agent.channels.delivery_policy import decide, muted, persist_silence, s
 from erp_agent.channels.guards import AggregatedMessage, HumanTakeoverGuard, MessageDebouncer
 from erp_agent.core.config import get_settings
 from erp_agent.db.models import ConversationTurn, ReplyDraft
+from erp_agent.learning.feedback import associate, record
 from erp_agent.learning.pii_redactor import redact_pii
 from erp_agent.ports.channel import (
     BaseChannelAdapter,
@@ -217,41 +217,12 @@ class ChannelOrchestrator:
                 status=status, reply_text=reply_text or None, receipt=receipt, turn_id=turn.id
             )
 
-    async def _record_human_override(self, msg: ChannelMessage) -> str:
-        async with self._session_factory() as session:
-            latest = await session.scalar(
-                select(ConversationTurn)
-                .where(
-                    ConversationTurn.tenant_id == msg.tenant_id,
-                    ConversationTurn.platform == msg.platform.value,
-                    ConversationTurn.conversation_id == msg.conversation_id,
-                )
-                .order_by(ConversationTurn.created_at.desc())
-                .limit(1)
-            )
-            if latest is not None and latest.human_edited_reply is None:
-                latest.human_edited_reply = msg.text.strip()
-                latest.final_reply = msg.text.strip()
-                latest.is_human_takeover = True
-                latest.learned_at = None  # Re-queue for offline self-learning from human edit
-                await session.commit()
-                return latest.id
-
-            turn = ConversationTurn(
-                tenant_id=msg.tenant_id,
-                platform=msg.platform.value,
-                conversation_id=msg.conversation_id,
-                external_user_id=msg.external_user_id,
-                user_message="",
-                human_edited_reply=msg.text.strip(),
-                final_reply=msg.text.strip(),
-                is_human_takeover=True,
-                suppressed_by_silence=False,
-            )
-            session.add(turn)
-            await session.commit()
-            await session.refresh(turn)
-            return turn.id
+    async def _record_human_override(self, msg: ChannelMessage) -> str | None:
+        async with self._session_factory() as db:
+            turn, method = await associate(db, msg)
+            await record(db, msg.tenant_id, turn, msg.text, method)
+            await db.commit()
+            return turn.id if turn else None
 
     async def _record_silenced_customer_turn(self, msg: ChannelMessage) -> str:
         async with self._session_factory() as session:
@@ -263,7 +234,10 @@ class ChannelOrchestrator:
                 user_message=msg.text.strip(),
                 is_human_takeover=False,
                 suppressed_by_silence=True,
-                metadata_json={"message_id": msg.external_message_id},
+                metadata_json={
+                    "message_ids": [msg.external_message_id],
+                    "adapter": msg.adapter_name,
+                },
             )
             session.add(turn)
             await session.commit()

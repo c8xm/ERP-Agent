@@ -5,13 +5,13 @@ import hmac
 import re
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from erp_agent.core.config import Settings
 from erp_agent.db.base import utcnow
-from erp_agent.db.models import RawMessage
+from erp_agent.db.models import ConversationTurn, RawMessage, ReplyDraft
 from erp_agent.learning.pii_redactor import redact_pii
 from erp_agent.ports.channel import ChannelMessage
 
@@ -59,6 +59,17 @@ async def ingest(db: AsyncSession, msg: ChannelMessage, cfg: Settings) -> str | 
         return "ignored_echo"
     if msg.is_from_human_agent and not msg.is_group and not data.get("target_id"):
         return "missing_target"
+    if msg.is_from_human_agent and await db.scalar(
+        select(ReplyDraft.id)
+        .join(ConversationTurn)
+        .where(
+            ReplyDraft.tenant_id == msg.tenant_id,
+            ReplyDraft.adapter == msg.adapter_name,
+            ReplyDraft.receipt == msg.external_message_id,
+            ConversationTurn.conversation_id == msg.conversation_id,
+        )
+    ):
+        return "ignored_echo"
     quote, mentions = references(data)
     staff = ids(cfg.qq_self_ids) | ids(cfg.qq_staff_ids)
     human = msg.is_from_human_agent or sender in staff

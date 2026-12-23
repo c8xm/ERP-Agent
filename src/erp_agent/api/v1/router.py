@@ -7,6 +7,7 @@ from erp_agent.api.v1 import (
     connectors,
     customers,
     dashboard,
+    drafts,
     health,
     inventory,
     learning,
@@ -28,3 +29,4 @@ v1_router.include_router(media.router)
 v1_router.include_router(agents.router)
 v1_router.include_router(learning.router)
 v1_router.include_router(reviews.router)
+v1_router.include_router(drafts.router)

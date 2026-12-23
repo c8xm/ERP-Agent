@@ -139,6 +139,8 @@ class SelfLearningPipeline:
             report.scanned_turns = len(turns)
             for t in turns:
                 t.learned_at = utcnow()
+                if t.metadata_json.get("skip_learning"):
+                    continue
                 if not t.human_edited_reply or t.human_edited_reply == t.ai_draft:
                     report.skipped_dynamic += 1
                     continue

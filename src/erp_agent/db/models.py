@@ -543,3 +543,12 @@ class KnowledgeVersion(Base, TenantMixin, TimestampMixin):
     candidate_id: Mapped[str] = mapped_column(ForeignKey("qa_candidates.id"))
     reviewer: Mapped[str]
     note: Mapped[str]
+
+
+class Feedback(Base, TenantMixin, TimestampMixin):
+    __tablename__ = "feedback_events"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    turn_id: Mapped[str | None] = mapped_column(ForeignKey("conversation_turns.id"))
+    method: Mapped[str]
+    correction: Mapped[str] = mapped_column(Text)
+    original: Mapped[str] = mapped_column(Text)

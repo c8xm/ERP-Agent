@@ -1,0 +1,63 @@
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from erp_agent.api.deps import get_tenant_id, require_internal_auth
+from erp_agent.channels.delivery_policy import persist_silence
+from erp_agent.core.config import get_settings
+from erp_agent.db.models import ConversationTurn, ReplyDraft
+from erp_agent.db.session import get_db_session
+from erp_agent.learning.feedback import record
+
+router = APIRouter(prefix="/drafts", dependencies=[Depends(require_internal_auth)])
+
+
+class FinalAnswer(BaseModel):
+    text: str = Field(min_length=1, max_length=5000)
+
+
+@router.get("")
+async def drafts(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depends(get_db_session)):
+    rows = await db.execute(
+        select(ConversationTurn, ReplyDraft)
+        .join(ReplyDraft)
+        .where(ConversationTurn.tenant_id == tenant)
+        .order_by(ConversationTurn.created_at.desc())
+        .limit(200)
+    )
+    return [
+        dict(
+            id=t.id,
+            question=t.user_message,
+            answer=t.final_reply or t.ai_draft,
+            conversation=t.conversation_id,
+            adapter=d.adapter,
+            status=d.status,
+            score=d.score,
+            evidence=d.evidence,
+            created_at=t.created_at,
+        )
+        for t, d in rows
+    ]
+
+
+@router.post("/{key}/feedback")
+async def feedback(
+    key: str,
+    answer: FinalAnswer,
+    tenant: str = Depends(get_tenant_id),
+    db: AsyncSession = Depends(get_db_session),
+):
+    turn = await db.get(ConversationTurn, key)
+    if not turn or turn.tenant_id != tenant or not answer.text.strip():
+        raise HTTPException(404)
+    await record(db, tenant, turn, answer.text, "draft_id")
+    await persist_silence(
+        db,
+        tenant,
+        turn.platform,
+        turn.conversation_id,
+        get_settings().human_takeover_silence_seconds,
+    )
+    return {"status": "recorded"}
