@@ -94,6 +94,18 @@ export default function CustomerService(){
   }
   function reset(){setTasks([]);setOnlyHuman(false);setWatch(undefined);setOwner("");setPeer("");setStats(undefined);setDrafts([]);setReviews([]);setVersions([]);choose();setMessage("")}
   function review(action:string){void refresh("reviews/"+focus?.id,{question:q,answer:a,action})}
+  async function learnPage(kind:"private"|"group"){
+    const channel=kind==="group"?"客户群":"客户私聊";
+    if(!window.confirm("请确认 QQ 当前显示的是目标"+channel+"，本页没有内部账号或系统号发言。仅在本机提取可见问答，进入待审核。"))return;
+    setBusy(true);setMessage("正在读取当前 QQ 页…");
+    try{
+      const r=await api("learning/desktop",{kind,confirmed:true});
+      const items=await api("reviews");
+      setReviews(items);if(!focus)choose(items[0]);
+      setMessage(`当前页 ${r.rows} 行，可用文字 ${r.usable} 条，配对 ${r.paired} 组，新增待审核 ${r.created} 条。`);
+    }catch{setMessage("读取未完成。请确认已登录指定 QQ 账号，打开对应的群聊或私聊，保持窗口可见且不切换。")}
+    finally{setBusy(false)}
+  }
   async function history(){
     setBusy(true);
     try{
@@ -147,6 +159,14 @@ export default function CustomerService(){
       {["会话 "+drafts.length,"知识审核 "+reviews.length,"未命中 Top 20","知识版本"].map((label,i)=>
       <button key={i} aria-pressed={!onlyHuman&&i===tab} className={!onlyHuman&&tab===i?primary:plain}
         onClick={()=>{setOnlyHuman(false);setTab(i);choose((i===0?drafts:reviews)[0])}}>{label}</button>)}</nav>
+    {stats&&tab===1&&tenant==="default"&&<section className="mb-4 rounded-xl border border-teal-200 bg-teal-50 p-5">
+      <h2 className="font-semibold">直接学习当前 QQ 页</h2>
+      <p className="my-3 text-sm text-slate-700">在 QQ 打开一段完整问答。只读当前页，不切换聊天、不回复。换页后可以再次提取。</p>
+      <div className="flex gap-3 flex-wrap">
+        <button className={primary} disabled={busy} onClick={()=>learnPage("group")}>学习当前群聊</button>
+        <button className={plain} disabled={busy} onClick={()=>learnPage("private")}>学习当前私聊</button>
+      </div>
+    </section>}
     {stats&&tab===1&&tenant==="default"&&<form className="mb-4 rounded-xl border bg-white p-5 flex flex-wrap items-end gap-3"
       onSubmit={e=>{e.preventDefault();void history()}}>
       <label className="text-sm">导出账号的本人 QQ 号<input className={field} required pattern="[1-9][0-9]{4,11}" autoComplete="off" value={owner} onChange={e=>setOwner(e.target.value)}/></label>

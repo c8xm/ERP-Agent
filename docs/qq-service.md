@@ -67,6 +67,17 @@ QQ_REPLY_MODE 可用 observe、draft、auto。默认 draft 仅生成草稿。正
 | M15 | test_qq_watch.py、test_qq_inspector.py 和 npm.cmd --prefix web run typecheck -- --incremental false |
 | M16 | test_history.py、test_ingestion.py、test_learning_rag_pipeline.py |
 | M17 | test_specialist_queue.py、test_delivery.py、test_qq_watch.py |
+| M18 | test_desktop_learning.py、test_qq_inspector.py 和工作台类型检查 |
+
+## 从 QQ 当前页直接学习
+
+本机 .env 中将 QQ_DESKTOP_NICKNAME 设置为本人的 QQ 昵称，并配置 QQ_INTERNAL_IDS、QQ_SYSTEM_IDS 和非默认 INTERNAL_API_KEY。使用可运行 pwsh.exe 的 Windows 环境和项目本地 .venv。启动后端及工作台后，连接默认租户。
+
+1. 在 QQ 主窗口打开已读客户群或客户私聊，将完整的一问一答留在同一页。核对这页没有内部人员或系统账号消息。头像标签无法可靠反查 QQ 号，不能保证凭昵称识别内部人员。
+2. 在工作台“知识审核”选择“学习当前群聊”或“学习当前私聊”。核对选择并确认后，保持窗口可见、不要切换会话。工作台显示行数和新增待审核数。需要历史内容时自行翻页后再次提取。
+3. 仅处理当页普通文字，跳过图片、系统提示和无法判断说话人的内容。私聊只取对方问题与本人的回答，群友答案以低置信度待审。关联使用可见顺序、时间分隔和可核对的引用，不保证每条问答都能配对。没有可靠配对时允许零新增。
+
+本机进程通过管道传递当前页，不生成聊天原文文件，不调用模型或消息接入接口，不发送回复。复用问答会在本机数据库留下脱敏候选，审核通过后才能检索。原始文本及昵称不应写入审核备注。
 
 ## 人工待办
 

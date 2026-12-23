@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import json
+import shutil
+import subprocess
+import sys
 from datetime import datetime
+from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,10 +26,62 @@ from erp_agent.learning.pipeline import SelfLearningPipeline
 from erp_agent.learning.rag_store import KnowledgeRAGStore
 
 router = APIRouter(tags=["knowledge-and-learning"])
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
 
 
 class HistoryRequest(BaseModel):
     self_id: str = Field(pattern=r"^[1-9][0-9]{4,11}$")
+
+
+class DesktopRequest(BaseModel):
+    kind: Literal["private", "group"]
+    confirmed: Literal[True]
+
+
+@router.post("/learning/desktop", dependencies=[Depends(require_internal_auth)])
+async def desktop_page(data: DesktopRequest, tenant: str = Depends(get_tenant_id)):
+    from erp_agent.core.config import get_settings
+
+    cfg = get_settings()
+    if (
+        tenant != cfg.default_tenant_id
+        or not cfg.learning_enabled
+        or not cfg.qq_internal_ids
+        or not cfg.qq_desktop_nickname
+        or cfg.qq_desktop_nickname.startswith("-")
+        or cfg.internal_api_key == "dev-internal-ops-key"
+    ):
+        raise HTTPException(403, "Configure the authorized local QQ account")
+    exe = shutil.which("pwsh.exe")
+    if sys.platform != "win32" or not exe:
+        raise HTTPException(503, "PowerShell 7 required")
+    root = PROJECT_ROOT
+    try:
+        result = await asyncio.to_thread(
+            subprocess.run,
+            [
+                exe,
+                "-NoProfile",
+                "-NonInteractive",
+                "-File",
+                str(root / "scripts" / "learn_qq_page.ps1"),
+                "-AccountNickname",
+                cfg.qq_desktop_nickname,
+                "-Kind",
+                data.kind,
+                "-ConfirmedCustomerPage",
+            ],
+            cwd=root,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=35,
+        )
+        counts = json.loads(result.stdout)
+        return {k: int(counts[k]) for k in ("rows", "usable", "paired", "created", "filtered")}
+    except (subprocess.SubprocessError, OSError, ValueError, TypeError, KeyError):
+        raise HTTPException(409, "QQ page changed or unavailable") from None
 
 
 @router.post("/learning/history", dependencies=[Depends(require_internal_auth)])

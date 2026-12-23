@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     qq_internal_ids: str = ""
     qq_system_ids: str = ""
     qq_self_ids: str = ""
+    qq_desktop_nickname: str = ""
     qq_staff_ids: str = ""
     qq_allowed_group_ids: str = ""
     qq_learn_private: bool = False

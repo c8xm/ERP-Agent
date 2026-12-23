@@ -13,7 +13,7 @@ function Find-QQClass($Nodes, [string]$Token) {
     }
 }
 
-function Get-QQStructure([switch]$IncludeControls) {
+function Get-QQStructure([switch]$IncludeControls, [switch]$History) {
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     $scope = [System.Windows.Automation.TreeScope]::Descendants
     $any = [System.Windows.Automation.Condition]::TrueCondition
@@ -33,10 +33,10 @@ function Get-QQStructure([switch]$IncludeControls) {
         }
     )
     if ($windows.Count -ne 1) { return @{ status = 'account_missing_or_ambiguous' } }
-    Measure-QQLayout $windows[0].Nodes -IncludeControls:$IncludeControls
+    Measure-QQLayout $windows[0].Nodes -IncludeControls:$IncludeControls -History:$History
 }
 
-function Measure-QQLayout($nodes, [switch]$IncludeControls) {
+function Measure-QQLayout($nodes, [switch]$IncludeControls, [switch]$History) {
     $scope = [System.Windows.Automation.TreeScope]::Descendants
     $any = [System.Windows.Automation.Condition]::TrueCondition
     $button = [System.Windows.Automation.ControlType]::Button
@@ -56,10 +56,19 @@ function Measure-QQLayout($nodes, [switch]$IncludeControls) {
     }
     # The two toolbar labels are a local layout hint, never proof of peer identity.
     $controls = $layout.bar[0].FindAll($scope, $any)
+    $labels = @($controls | Where-Object { $_.Current.ControlType -eq $button } |
+        ForEach-Object { $_.Current.Name })
+    if ($History -and $IncludeControls) {
+        $groupTools = @($labels | Where-Object { $_ -in @('群文件','群设置','群聊设置','群公告','群应用') })
+        if ($groupTools.Count) { return @{status='group'; layout=$layout} }
+        # A non-friend DM has no call controls. This hint is only for the confirmed page.
+        if ($labels -contains '添加好友' -and $labels -notcontains '邀请加群' -and
+            !@(Find-QQClass $nodes 'group-member-list').Count) {
+            return @{status='ready'; layout=$layout}
+        }
+    }
     foreach ($label in '发起群聊','远程协助') {
-        $found = @($controls | Where-Object {
-            $_.Current.ControlType -eq $button -and $_.Current.Name -ceq $label
-        })
+        $found = @($labels | Where-Object { $_ -ceq $label })
         if ($found.Count -ne 1) { return @{ status = 'private_layout_unconfirmed' } }
     }
     $editors = @(Find-QQClass ($layout.inputBox[0].FindAll($scope, $any)) 'ExEditor-qq-msg-editor')
