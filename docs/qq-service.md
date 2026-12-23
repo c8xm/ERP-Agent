@@ -62,9 +62,26 @@ QQ_REPLY_MODE 可用 observe、draft、auto。默认 draft 仅生成草稿。正
 | M10 | test_metrics.py，npm.cmd --prefix web run build |
 | M11 | test_service_start.py |
 | M12 | uv run --frozen pytest |
+| M13 | test_uia.py |
+| M14 | test_qq_inspector.py，另按下方说明单次校准 |
 
 ## 豆包私聊草稿
 
 在本机 .env 中设置 LLM_PROVIDER=doubao、LLM_BASE_URL=https://ark.cn-beijing.volces.com/api/v3、LLM_MODEL=doubao-seed-2-2-turbo-261215 和 LLM_API_KEY。使用已开通的模型版本。保持 QQ_REPLY_MODE=draft 和 AUTO_REPLY_ENABLED=false，重启后端。
 
 QQ 桌面私聊无可靠知识时，仅把本地选出的追问主题发给模型，例如“设备型号和当前系统版本”。无结果时使用本地问句。订单和报价走 ERP，投诉退款交给人工。草稿不作为发件回执。
+
+## QQNT 只读校准
+
+自行打开已读私聊，保持 QQ 主窗口可见。在 PowerShell 7 运行以下命令，把示例昵称换成本机登录昵称。
+
+```powershell
+Set-Location -LiteralPath "E:\ERP Agent"
+.\scripts\inspect_qq_uia.ps1 -AccountNickname "示例昵称"
+```
+
+脚本只检查一次，输出状态和控件能力后退出。仅核对自己的头像名称和私聊工具栏固定按钮名，不提取消息正文、客户昵称、输入框内容或标识值。无需后台、密钥或模型，不改变焦点，不写入 QQ 或磁盘。
+
+- `private_layout_observed` 表示界面符合私聊特征，检测到双方气泡和对方文本控件。昵称和工具栏不能验证真实账号、客户身份或已读状态。
+- `partial_layout` 表示可见控件中未找到完整气泡结构。`missing_or_ambiguous` 表示指定控件不可见、缺失或重复。其他状态请核对账号、窗口和 QQ 版本后重试。
+- 实测 QQNT 9.9.29.47354 使用嵌套的 message、msg-content-container 和 container--self / container--others。标题、选中项、消息行、编辑器未暴露 AutomationId。ProseMirror 编辑器有 TextPattern，无 ValuePattern。现有 start_qq_uia.ps1 的标识与回填条件不满足。请勿据此启用采集或回填，也不要用昵称、行号或气泡方向推断 QQ 号。
