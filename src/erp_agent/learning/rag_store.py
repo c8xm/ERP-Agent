@@ -1,4 +1,4 @@
-"""Multi-tenant static knowledge RAG store (pgvector + deterministic cosine fallback)."""
+"""Tenant-isolated retrieval over model-specific dense vectors and lexical evidence."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import math
 import re
 from dataclasses import dataclass
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,7 +69,7 @@ class KnowledgeHit:
 
 
 class KnowledgeRAGStore:
-    """Tenant-isolated static knowledge store supporting PostgreSQL pgvector & SQLite."""
+    """Versioned dense indexes shared by PostgreSQL and SQLite."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -157,7 +158,18 @@ class KnowledgeRAGStore:
         top_k: int = 5,
         min_score: float = 0.05,
     ) -> list[KnowledgeHit]:
-        query_vec = await self.encoder.embed(query)
+        try:
+            query_vec = await self.encoder.embed(query)
+        except (
+            httpx.HTTPError,
+            ImportError,
+            ValueError,
+            RuntimeError,
+            OSError,
+            KeyError,
+            IndexError,
+        ):
+            return []
 
         stmt = select(KnowledgeDocument).where(
             KnowledgeDocument.tenant_id == tenant_id,
@@ -185,6 +197,8 @@ class KnowledgeRAGStore:
             # Mild lexical boost when query substring appears directly
             if q_lower and (q_lower in doc.title.lower() or q_lower in doc.content.lower()):
                 sim = min(1.0, sim + 0.25)
+            if q_lower == doc.title.lower().strip():
+                sim = 1.0
             if sim >= min_score:
                 scored.append(
                     KnowledgeHit(

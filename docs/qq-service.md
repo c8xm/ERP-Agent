@@ -34,7 +34,7 @@ SQLite 首次启动自动建表。已有 PostgreSQL 请备份后设置 DATABASE_
 .\scripts\start_qq_uia.ps1 -FillDraft
 ```
 
-QQ_REPLY_MODE 可用 observe、draft、auto。默认 draft 仅生成草稿。正式启用自动回复前先完成测试群真机验收、确认授权和名单。只有设置 AUTO_REPLY_ENABLED=true、QQ_REPLY_MODE=auto、QQ_AUTO_ADAPTER 与实际通道一致，且通过敏感词、知识证据及静默检查才允许自动发送。UIA 不发送。遇到异常立即停止服务，恢复 draft 后再启动。人工回复静默 1800 秒。unknown 和 sending 先人工核对平台记录，避免重复发送。
+QQ_REPLY_MODE 可用 observe、draft、auto。默认 draft 仅生成草稿。正式启用自动回复前先完成测试群真机验收、确认授权和名单。自动发送要求语义编码器，离线哈希禁用自动发送。自动发送只使用已审核答案原文，每名客户同会话有 15 秒冷却。只有设置 AUTO_REPLY_ENABLED=true、QQ_REPLY_MODE=auto、QQ_AUTO_ADAPTER 与实际通道一致，且通过敏感词、知识证据及静默检查才允许自动发送。UIA 不发送。遇到异常立即停止服务，恢复 draft 后再启动。人工回复静默 1800 秒。unknown 和 sending 先人工核对平台记录，避免重复发送。
 
 ## 模型和审核
 

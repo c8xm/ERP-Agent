@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from datetime import datetime
 
@@ -92,7 +93,7 @@ class OfficialQQ(BaseChannelAdapter):
             external_user_id=sender,
             conversation_id=("group:" if group else "private:") + peer,
             is_group=group,
-            text=data.get("content") or "",
+            text=re.sub(r"<@[^>]+>", "", data.get("content") or "").strip(),
             raw_payload=raw,
         )
 

@@ -1,6 +1,7 @@
 """Application settings loaded from environment variables."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -51,7 +52,7 @@ class Settings(BaseSettings):
     qq_app_secret: str = ""
     qq_official_enabled: bool = False
     qq_trust_group_admins: bool = False
-    qq_reply_mode: str = "draft"
+    qq_reply_mode: Literal["observe", "draft", "auto"] = "draft"
     auto_reply_enabled: bool = False
     qq_auto_adapter: str = "qq_official"
     rag_auto_threshold: float = Field(0.85, ge=0, le=1)
@@ -81,7 +82,7 @@ class Settings(BaseSettings):
     human_takeover_silence_seconds: int = 1800
 
     # === Phase 2: LLM & Embeddings (OpenAI-Compatible: DeepSeek / OpenAI / Gemini / vLLM) ===
-    llm_provider: str = "deepseek"
+    llm_provider: Literal["deepseek", "doubao"] = "deepseek"
     llm_base_url: str = "https://api.deepseek.com"
     llm_timeout_seconds: float = Field(20, gt=0)
     llm_max_retries: int = Field(2, ge=0, le=5)

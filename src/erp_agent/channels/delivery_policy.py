@@ -24,7 +24,7 @@ def decide(agg: AggregatedMessage, state: dict, reply: str) -> tuple[str, float]
     cfg = get_settings()
     hits = state.get("static_hits") or []
     score = hits[0]["score"] if hits else 0.0
-    if not reply or sensitive(agg.merged_text) or sensitive(reply):
+    if not reply or not agg.merged_text.strip() or sensitive(agg.merged_text) or sensitive(reply):
         return "handoff", score
     # Only a verified transport can opt into automatic delivery of approved static answers.
     safe = (
@@ -37,16 +37,41 @@ def decide(agg: AggregatedMessage, state: dict, reply: str) -> tuple[str, float]
             agg.adapter_name != "onebot_v11"
             or bool(cfg.onebot_webhook_secret and cfg.onebot_api_url)
         )
+        and cfg.embedding_provider != "deterministic"
+        and len(agg.merged_text.strip()) >= 4
+        and not agg.media_urls
         and score >= cfg.rag_auto_threshold
+        and (len(hits) == 1 or (len(hits) > 1 and score - hits[1]["score"] > 0.08))
         and hits
         and hits[0].get("source_type") == "approved"
         and not any(
             state.get(k) for k in ("orders", "price_quotes", "stock_snapshots", "model_failed")
         )
         and not re.search(r"价格|物流|订单|库存|发货|快递|报价|多少钱|刷机|固件", agg.merged_text)
-        and not re.search(r"成本|采购价|\[CQ:|@全体|https?://", reply)
+        and not re.search(
+            r"[0-9]{6,}|成本|采购价|\[CQ:|@全体|https?://", reply + hits[0]["content"]
+        )
     )
     return ("sending" if safe else "draft"), score
+
+
+async def cooling_down(db: AsyncSession, agg: AggregatedMessage, current_id: str) -> bool:
+    from erp_agent.db.models import ConversationTurn, ReplyDraft
+
+    return bool(
+        await db.scalar(
+            select(ReplyDraft.id)
+            .join(ConversationTurn)
+            .where(
+                ReplyDraft.tenant_id == agg.tenant_id,
+                ReplyDraft.id != current_id,
+                ConversationTurn.conversation_id == agg.conversation_id,
+                ConversationTurn.external_user_id == agg.external_user_id,
+                ReplyDraft.created_at >= utcnow() - timedelta(seconds=15),
+                ReplyDraft.status.in_(("replied", "sending", "unknown")),
+            )
+        )
+    )
 
 
 async def persist_silence(

@@ -16,15 +16,17 @@ _PII_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Mainland China 11-digit mobile numbers
     (re.compile(r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)"), "[PHONE]"),
     # Email addresses
-    (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[EMAIL]"),
+    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[EMAIL]"),
     # 18-digit China Resident ID
     (re.compile(r"(?<!\d)\d{17}[\dXx](?!\d)"), "[ID_CARD]"),
     # Order numbers (ORD-XXXX)
-    (re.compile(r"\bORD-[A-Z0-9]{4,}\b"), "[ORDER_NO]"),
+    (re.compile(r"(?i)ORD-[A-Z0-9-]{4,}"), "[ORDER_NO]"),
     # Shipment / tracking numbers (SF/JD/YT/ZT/ST + 8+ digits)
-    (re.compile(r"\b(?:SF|JD|YT|ZT|ST|EMS)\d{6,}\b", re.IGNORECASE), "[TRACKING_NO]"),
+    (re.compile(r"(?:SF|JD|YT|ZT|ST|EMS)\d{6,}", re.IGNORECASE), "[TRACKING_NO]"),
     # Hardware serial numbers (SN-XXXX)
-    (re.compile(r"\bSN-[A-Z0-9-]{3,}\b", re.IGNORECASE), "[SN]"),
+    (re.compile(r"SN-[A-Z0-9-]{3,}", re.IGNORECASE), "[SN]"),
+    (re.compile(r"<@[^>]+>"), "[MENTION]"),
+    (re.compile(r"(?<!\d)1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)"), "[PHONE]"),
     # Explicit QQ / WeChat handles
     (re.compile(r"(?i)(?:qq|微信|wx)\s*[:：号]?\s*[A-Za-z0-9_-]{5,20}"), "[SOCIAL_ID]"),
     (re.compile(r"(?i)(?:姓名|收件人|联系人|我叫)\s*[:：]?\s*[\u4e00-\u9fff]{2,5}"), "[NAME]"),

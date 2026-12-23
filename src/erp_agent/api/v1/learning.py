@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -233,7 +233,10 @@ async def run_offline_learning(
     session: AsyncSession = Depends(get_db_session),
 ) -> LearningRunResponse:
     pipeline = SelfLearningPipeline(session)
-    report = await pipeline.run_batch(tenant_id, limit=limit)
+    try:
+        report = await pipeline.run_batch(tenant_id, limit=limit)
+    except RuntimeError as exc:
+        raise HTTPException(503, "Learning paused; retry later") from exc
     return LearningRunResponse(
         tenant_id=report.tenant_id,
         scanned_turns=report.scanned_turns,

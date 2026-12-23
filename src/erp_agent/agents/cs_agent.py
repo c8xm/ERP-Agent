@@ -202,6 +202,9 @@ class CSAgent:
             (self._llm or cfg.llm_api_key)
             and hits
             and hits[0]["score"] >= cfg.rag_auto_threshold
+            and not (
+                _ORDER_KW.search(state["user_text"]) or _STOCK_PRICE_KW.search(state["user_text"])
+            )
             and not any(
                 state.get(k) for k in ("stock_snapshots", "orders", "price_quotes", "sku_matches")
             )
@@ -223,8 +226,7 @@ class CSAgent:
 
         # Grounded deterministic composer (zero external API dependency for offline/tests)
         parts: list[str] = []
-        customer = state.get("customer_profile")
-        greeting = f"{customer['name']}您好，" if customer else "您好，"
+        greeting = "您好，"
 
         stock_snaps = state.get("stock_snapshots") or []
         quotes = state.get("price_quotes") or []

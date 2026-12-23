@@ -10,10 +10,17 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from erp_agent.agents.cs_agent import CSAgent
-from erp_agent.channels.delivery_policy import decide, muted, persist_silence, sensitive
+from erp_agent.channels.delivery_policy import (
+    cooling_down,
+    decide,
+    muted,
+    persist_silence,
+    sensitive,
+)
 from erp_agent.channels.guards import AggregatedMessage, HumanTakeoverGuard, MessageDebouncer
+from erp_agent.channels.ingestion import token
 from erp_agent.core.config import get_settings
-from erp_agent.db.models import ConversationTurn, ReplyDraft
+from erp_agent.db.models import ConversationTurn, RawMessage, ReplyDraft
 from erp_agent.learning.feedback import associate, record
 from erp_agent.learning.pii_redactor import redact_pii
 from erp_agent.ports.channel import (
@@ -151,7 +158,12 @@ class ChannelOrchestrator:
             reply_text = str(state.get("reply_text") or "").strip()
             customer_profile = state.get("customer_profile")
             reply_text = redact_pii(reply_text).redacted_text
+            if agg.is_group and (state.get("orders") or state.get("price_quotes")):
+                reply_text = ""
             status, score = decide(agg, state, reply_text)
+            if status == "sending":
+                # Never automatically forward a generated paraphrase or ERP context.
+                reply_text = redact_pii(state["static_hits"][0]["content"]).redacted_text
 
             turn = ConversationTurn(
                 tenant_id=agg.tenant_id,
@@ -187,7 +199,9 @@ class ChannelOrchestrator:
                 stopped, _ = await self._silence_guard.is_silenced(
                     agg.tenant_id, agg.platform, agg.conversation_id
                 )
-                if stopped or await muted(session, agg):
+                if await cooling_down(session, agg, turn.id):
+                    status = "draft"
+                elif stopped or await muted(session, agg):
                     status = "silenced"
                 else:
                     try:
@@ -220,6 +234,19 @@ class ChannelOrchestrator:
     async def _record_human_override(self, msg: ChannelMessage) -> str | None:
         async with self._session_factory() as db:
             turn, method = await associate(db, msg)
+            if turn:
+                # A captured edit goes through the turn once, not again via the raw message.
+                cfg = get_settings()
+                key = token(
+                    cfg,
+                    msg.tenant_id,
+                    msg.adapter_name,
+                    str(msg.raw_payload.get("self_id") or ""),
+                    msg.conversation_id,
+                )
+                raw = await db.get(RawMessage, token(cfg, key, msg.external_message_id))
+                if raw:
+                    raw.processed = True
             await record(db, msg.tenant_id, turn, msg.text, method)
             await db.commit()
             return turn.id if turn else None

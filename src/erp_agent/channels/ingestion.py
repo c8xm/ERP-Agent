@@ -51,7 +51,7 @@ async def ingest(db: AsyncSession, msg: ChannelMessage, cfg: Settings) -> str | 
     peer = msg.conversation_id.partition(":")[2]
     self_id = str(data.get("self_id") or "")
     denied = ids(cfg.qq_internal_ids) | ids(cfg.qq_system_ids)
-    if sender in denied or (not msg.is_group and peer in denied):
+    if not sender or sender in denied or (not msg.is_group and peer in denied):
         return "excluded"
     if msg.is_group and peer not in ids(cfg.qq_allowed_group_ids):
         return "excluded_group"
@@ -71,6 +71,8 @@ async def ingest(db: AsyncSession, msg: ChannelMessage, cfg: Settings) -> str | 
     ):
         return "ignored_echo"
     quote, mentions = references(data)
+    if not msg.text.strip() and not msg.is_from_human_agent and not msg.media_urls:
+        return "ignored_empty"
     staff = ids(cfg.qq_self_ids) | ids(cfg.qq_staff_ids)
     human = (
         msg.is_from_human_agent

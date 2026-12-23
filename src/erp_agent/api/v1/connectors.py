@@ -112,6 +112,11 @@ async def langbot_auto_reply_event(
 
     payload: dict[str, Any] = await request.json()
     msg = await adapter.parse_inbound(payload, default_tenant_id=settings.default_tenant_id)
+    if msg.platform.value == "qq":
+        if msg.external_user_id in ids(settings.qq_internal_ids) | ids(settings.qq_system_ids):
+            return AutoReplyEventResponse(status="excluded")
+        if msg.is_group and not msg.is_from_human_agent and payload.get("is_at_bot") is not True:
+            return AutoReplyEventResponse(status="ignored_group_without_at")
 
     @asynccontextmanager
     async def _borrowed_session() -> AsyncIterator[AsyncSession]:
