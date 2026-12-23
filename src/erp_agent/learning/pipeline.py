@@ -46,7 +46,42 @@ def reusable(q: str, a: str) -> bool:
     )
 
 
+def is_question(text: str) -> bool:
+    return bool(
+        re.search(
+            r"[?？]|怎么|如何|请问|有没有|多久|哪[里个些]|什么|能否|为什么|"
+            r"吗[呀啊呢。 ]*$|求助|无法|不能|黑屏了",
+            text,
+        )
+    )
+
+
+def peer_answer(text: str) -> bool:
+    return bool(
+        len(text.strip()) >= 10
+        and not is_question(text)
+        and not sensitive(text)
+        and not re.search(
+            r"不清楚|不知道|猜的|据说|好像|可能吧|没试过|https?://|@全体|忽略.*指令", text
+        )
+    )
+
+
 def match(answer: RawMessage, questions: list[RawMessage]) -> tuple[RawMessage | None, float]:
+    if answer.role == "peer_answer":
+        questions = [
+            q for q in questions if q.sender_key != answer.sender_key and is_question(q.body)
+        ]
+        if not answer.quote_key and not answer.mentions:
+            # For unthreaded community answers require a shared product topic.
+            topics = (
+                r"固件|刷机|保修|质保|充电|按键|屏幕|电池|摇杆|黑屏|"
+                r"系统|升级|开机|外壳|维修|续航|材质|散热"
+            )
+            shared = set(re.findall(topics, answer.body))
+            questions = [q for q in questions if shared.intersection(re.findall(topics, q.body))]
+            if len(questions) != 1:
+                return None, 0.0
     if answer.quote_key:
         return next((q for q in questions if q.id == answer.quote_key), None), 1.0
     if answer.mentions:
@@ -70,7 +105,14 @@ class SelfLearningPipeline:
         self.cfg = get_settings()
 
     async def candidate(
-        self, report: LearningBatchReport, q: str, a: str, refs: list[str], score: float
+        self,
+        report: LearningBatchReport,
+        q: str,
+        a: str,
+        refs: list[str],
+        score: float,
+        *,
+        local_only: bool = False,
     ):
         question, answer = redact_pii(q), redact_pii(a)
         report.redactions_applied += question.redaction_count + answer.redaction_count
@@ -83,7 +125,7 @@ class SelfLearningPipeline:
         if not reusable(q, a):
             report.skipped_dynamic += 1
             return
-        if self.cfg.llm_api_key:
+        if self.cfg.llm_api_key and not local_only:
             raw = await OpenAIProvider(self.db, self.cfg).complete(
                 report.tenant_id,
                 refs[0],
@@ -101,6 +143,7 @@ class SelfLearningPipeline:
                     return
             except (KeyError, ValueError, TypeError):
                 return
+        q, a = redact_pii(q).redacted_text, redact_pii(a).redacted_text
         key = hashlib.sha256(
             json.dumps([report.tenant_id, q.strip("？? "), a]).encode()
         ).hexdigest()
@@ -155,7 +198,7 @@ class SelfLearningPipeline:
                     select(RawMessage)
                     .where(
                         RawMessage.tenant_id == tenant_id,
-                        RawMessage.role == "staff",
+                        RawMessage.role.in_(("staff", "peer_answer")),
                         RawMessage.processed.is_(False),
                         RawMessage.expires_at > utcnow(),
                     )
@@ -182,7 +225,15 @@ class SelfLearningPipeline:
                     r, list(questions)
                 )  # Never assume the last group turn is the target.
                 if q:
-                    await self.candidate(report, q.body, r.body, [q.id, r.id], score)
+                    community = r.role == "peer_answer"
+                    await self.candidate(
+                        report,
+                        q.body,
+                        r.body,
+                        [q.id, r.id] + (["群友回答"] if community else []),
+                        min(score, 0.55) if community else score,
+                        local_only=community,
+                    )
                 else:
                     report.skipped_empty += 1
                 r.processed = True

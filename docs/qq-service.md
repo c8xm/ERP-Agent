@@ -65,6 +65,16 @@ QQ_REPLY_MODE 可用 observe、draft、auto。默认 draft 仅生成草稿。正
 | M13 | test_uia.py |
 | M14 | test_qq_inspector.py，另按下方说明单次校准 |
 | M15 | test_qq_watch.py、test_qq_inspector.py 和 npm.cmd --prefix web run typecheck -- --incremental false |
+| M16 | test_history.py、test_ingestion.py、test_learning_rag_pipeline.py |
+
+## 导入这一个账号的历史会话
+
+在本机 data/history 中放置已授权的客户会话文件。启动工作台，打开“知识审核”，输入导出账号的本人 QQ 号并选择“从本机导入历史问答”。每个文件最大 16 MiB。只处理本层文件，不读取客户端数据库。原文件由你在本机保管，导入不会删除或上传。
+
+- TXT 每条消息由独占一行的时间、昵称和括号内的发送人 QQ 号开始，例如 2025-06-01 09:30:00 示例用户(200002)，下一行是正文。按 私聊_对方号码.txt 或 群聊_群号.txt 命名。编码支持 UTF-8、带 BOM 的 UTF-16 和 GB18030。
+- CSV、JSON 数组、JSONL 每行记录包含 time、sender、text。会话可按上述文件名指定，或填 kind（private / group）和 peer。可选 self_id、message_id、reply_to、mentions。仅导入已确认由人撰写的记录。混合账号、格式不明或身份不符会跳过。配置群白名单时仅导入名单内的群。
+- 本地按会话和时间配对，过滤内部及已知系统账号。群友回答以较低置信度进入待审，历史私聊优先保留本人措辞。导入不调用模型，不触发回复，重复导入同一问答不会创建重复候选。批准前核对机型、时效及个人信息。
+- 实时群学习需要已连接的结构化消息渠道与授权的群号。普通成员的回答可成为候选，不改变群内仅被 @ 才回复的策略。桌面私聊监听器不会读取其他群。
 
 ## 当前 QQ 私聊的实时草稿
 

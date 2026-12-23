@@ -91,6 +91,12 @@ async def ingest(db: AsyncSession, msg: ChannelMessage, cfg: Settings) -> str | 
     key = token(cfg, msg.tenant_id, msg.adapter_name, self_id, msg.conversation_id)
     mid = token(cfg, key, msg.external_message_id)
     msg.text = redact_pii(msg.text).redacted_text
+    role = "staff" if human else "customer"
+    if learn and msg.is_group and not human:
+        from erp_agent.learning.pipeline import peer_answer
+
+        if peer_answer(msg.text):
+            role = "peer_answer"
     sent = datetime.fromtimestamp(data["time"], UTC) if data.get("time") else now
     await db.execute(delete(RawMessage).where(RawMessage.expires_at <= now))
     db.add(
@@ -99,7 +105,7 @@ async def ingest(db: AsyncSession, msg: ChannelMessage, cfg: Settings) -> str | 
             tenant_id=msg.tenant_id,
             conversation_key=key,
             sender_key=token(cfg, key, sender),
-            role="staff" if human else "customer",
+            role=role,
             body=msg.text if learn else "",
             processed=not learn,
             quote_key=token(cfg, key, quote) if quote else None,

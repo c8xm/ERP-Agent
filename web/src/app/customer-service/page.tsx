@@ -91,6 +91,16 @@ export default function CustomerService(){
   }
   function reset(){setWatch(undefined);setOwner("");setPeer("");setStats(undefined);setDrafts([]);setReviews([]);setVersions([]);choose();setMessage("")}
   function review(action:string){void refresh("reviews/"+focus?.id,{question:q,answer:a,action})}
+  async function history(){
+    setBusy(true);
+    try{
+      const r=await api("learning/history",{self_id:owner.trim()});
+      const items=await api("reviews");
+      setReviews(items);if(!focus)choose(items[0]);
+      setMessage(`已导入 ${r.files} 个文件，共 ${r.rows} 条，符合范围 ${r.eligible} 条，新增 ${r.candidates} 个待审核问答。跳过 ${r.invalid} 个格式或身份不完整的文件。`);
+    }catch{setMessage("导入未完成，请检查本人号码、文件格式与排除名单。")}
+    finally{setBusy(false)}
+  }
   return <main className="mx-auto max-w-7xl px-4 md:px-8 pb-12">
     <header className="flex flex-wrap items-center justify-between gap-4 py-6 border-b border-slate-200">
       <div className="flex items-center gap-3"><span className="bg-teal-800 p-3 rounded-xl text-white"><Headphones/></span>
@@ -131,6 +141,12 @@ export default function CustomerService(){
     <nav className="flex flex-wrap gap-2 my-4" aria-label="客服队列">{["会话 "+drafts.length,"知识审核 "+reviews.length,"未命中 Top 20","知识版本"].map((label,i)=>
       <button key={i} aria-pressed={i===tab} className={tab===i?primary:plain}
         onClick={()=>{setTab(i);choose((i===0?drafts:reviews)[0])}}>{label}</button>)}</nav>
+    {stats&&tab===1&&tenant==="default"&&<form className="mb-4 rounded-xl border bg-white p-5 flex flex-wrap items-end gap-3"
+      onSubmit={e=>{e.preventDefault();void history()}}>
+      <label className="text-sm">导出账号的本人 QQ 号<input className={field} required pattern="[1-9][0-9]{4,11}" autoComplete="off" value={owner} onChange={e=>setOwner(e.target.value)}/></label>
+      <button className={primary} disabled={busy}>从本机导入历史问答</button>
+      <p className="text-sm w-full text-slate-600">仅扫描 data/history 下的 TXT、CSV、JSON 和 JSONL。文件名示例为 私聊_客户QQ号.txt 或 群聊_群号.txt。只提取候选，不会回复旧消息。</p>
+    </form>}
     {!stats?<div className="text-center bg-white border rounded-xl py-24 px-5"><ShieldCheck className="mx-auto text-teal-700 mb-4" size={38}/>
       <h2 className="font-semibold text-lg">连接后查看客户咨询与待审核知识</h2>
       <p className="text-slate-600 mt-2 text-sm">使用本机 .env 中的 INTERNAL_API_KEY，密钥只在本页内存中使用。</p></div>:
@@ -138,7 +154,7 @@ export default function CustomerService(){
       <aside className="md:border-r max-h-72 md:max-h-[65vh] overflow-auto">
         {tab===1&&<button disabled={busy} className={plain+" m-3"} onClick={()=>refresh("learning/run")}>提取候选问答</button>}
         {list.map(row=><button key={row.id} onClick={()=>choose(row)} className={"block w-full text-left p-4 border-b hover:bg-slate-50 "+(focus?.id===row.id?"bg-teal-50 border-l-4 border-l-teal-700":"")}>
-          <span className="text-xs text-teal-800">{names[row.status]||row.status} · {row.adapter||"人工证据"}</span>
+          <span className="text-xs text-teal-800">{names[row.status]||row.status} · {row.adapter||row.sources?.find(s=>s.startsWith("历史")||s==="群友回答")||"人工证据"}</span>
           <span className="block truncate mt-1 text-sm font-medium">{row.question}</span></button>)}</aside>
       {focus?<div className="p-5 md:p-7 space-y-4 min-w-0">
         <div className="text-sm text-slate-600 break-all">{focus.conversation||"待审核问答"} · {tab?"配对":"检索"}分数 {Number(focus.score??focus.confidence).toFixed(2)}</div>

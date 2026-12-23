@@ -21,6 +21,32 @@ from erp_agent.learning.rag_store import KnowledgeRAGStore
 router = APIRouter(tags=["knowledge-and-learning"])
 
 
+class HistoryRequest(BaseModel):
+    self_id: str = Field(pattern=r"^[1-9][0-9]{4,11}$")
+
+
+@router.post("/learning/history", dependencies=[Depends(require_internal_auth)])
+async def history(
+    data: HistoryRequest,
+    tenant: str = Depends(get_tenant_id),
+    db: AsyncSession = Depends(get_db_session),
+):
+    from erp_agent.channels.ingestion import ids
+    from erp_agent.core.config import get_settings
+    from erp_agent.learning.history import import_history
+
+    cfg = get_settings()
+    if (
+        tenant != cfg.default_tenant_id
+        or not cfg.learning_enabled
+        or not ids(cfg.qq_internal_ids)
+        or data.self_id in ids(cfg.qq_internal_ids) | ids(cfg.qq_system_ids)
+        or (ids(cfg.qq_self_ids) and data.self_id not in ids(cfg.qq_self_ids))
+    ):
+        raise HTTPException(403, "History import not allowed")
+    return await import_history(db, tenant, data.self_id)
+
+
 class KnowledgeUpsertRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
