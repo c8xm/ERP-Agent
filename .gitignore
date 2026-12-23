@@ -8,6 +8,7 @@ venv/
 dist/
 build/
 .pytest_cache/
+pytest-cache-files-*/
 .ruff_cache/
 .mypy_cache/
 .coverage
@@ -15,9 +16,8 @@ htmlcov/
 
 # Environment & Secrets
 .env
-.env.lite
-.env.local
-.env.*.local
+.env.*
+!.env.example
 *.key
 *.pem
 *.enc
@@ -28,11 +28,28 @@ htmlcov/
 *.db-wal
 *.sqlite
 *.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
 
 # Docker / Runtime data
 data/
 backups/
 logs/
+*.log
+*.log.*
+exports/
+customer_data/
+raw_messages/
+chat_history/
+chat_exports/
+*.chat.json
+*.messages.jsonl
+raw_messages.*
+chat_history.*
+customer_export*.*
+models_cache/
 
 # Next.js Ops Console
 web/node_modules/
