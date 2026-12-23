@@ -75,9 +75,17 @@ class Settings(BaseSettings):
     human_takeover_silence_seconds: int = 1800
 
     # === Phase 2: LLM & Embeddings (OpenAI-Compatible: DeepSeek / OpenAI / Gemini / vLLM) ===
-    llm_base_url: str = "https://api.deepseek.com/v1"
+    llm_provider: str = "deepseek"
+    llm_base_url: str = "https://api.deepseek.com"
+    llm_timeout_seconds: float = Field(20, gt=0)
+    llm_max_retries: int = Field(2, ge=0, le=5)
+    llm_max_output_tokens: int = Field(500, ge=1)
+    llm_daily_token_budget: int = Field(500000, ge=0)
+    llm_session_rpm: int = Field(6, ge=1)
+    llm_input_per_million: float | None = None
+    llm_output_per_million: float | None = None
     llm_api_key: str | None = None
-    llm_model: str = "deepseek-chat"
+    llm_model: str = "deepseek-flash"
     llm_temperature: float = 0.2
     embedding_base_url: str | None = None
     embedding_api_key: str | None = None

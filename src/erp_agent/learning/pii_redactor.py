@@ -27,6 +27,9 @@ _PII_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bSN-[A-Z0-9-]{3,}\b", re.IGNORECASE), "[SN]"),
     # Explicit QQ / WeChat handles
     (re.compile(r"(?i)(?:qq|微信|wx)\s*[:：号]?\s*[A-Za-z0-9_-]{5,20}"), "[SOCIAL_ID]"),
+    (re.compile(r"(?i)(?:姓名|收件人|联系人|我叫)\s*[:：]?\s*[\u4e00-\u9fff]{2,5}"), "[NAME]"),
+    (re.compile(r"(?i)(?:单号|订单号|序列号|SN码)\s*[:：]?\s*[a-z0-9-]{4,}"), "[REFERENCE]"),
+    (re.compile(r"(?<!\d)\d{6,}(?!\d)"), "[NUMBER]"),
     # Detailed Chinese street addresses (省/市/区 + 路/街/号/栋/室)
     (
         re.compile(

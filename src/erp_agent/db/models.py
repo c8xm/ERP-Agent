@@ -492,3 +492,21 @@ class Silence(Base, TenantMixin):
     __tablename__ = "channel_silences"
     id: Mapped[str] = mapped_column(String(256), primary_key=True)
     until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class DailyBudget(Base, TenantMixin):
+    __tablename__ = "llm_daily_budgets"
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    tokens: Mapped[int]
+
+
+class Usage(Base, TenantMixin, TimestampMixin):
+    __tablename__ = "llm_usage_logs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    model: Mapped[str]
+    purpose: Mapped[str]
+    client_key: Mapped[str] = mapped_column(index=True)
+    status: Mapped[str]
+    tokens: Mapped[int]
+    cost: Mapped[float | None]
+    duration_ms: Mapped[int | None]
