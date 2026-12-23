@@ -474,3 +474,21 @@ class RawMessage(Base, TenantMixin, TimestampMixin):
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     processed: Mapped[bool] = mapped_column(default=False)
+
+
+class ReplyDraft(Base, TenantMixin, TimestampMixin):
+    """One durable delivery record per turn. Unknown outcomes are never retried."""
+
+    __tablename__ = "reply_drafts"
+    id: Mapped[str] = mapped_column(ForeignKey("conversation_turns.id"), primary_key=True)
+    adapter: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32), index=True)
+    receipt: Mapped[str | None] = mapped_column(String(128))
+    score: Mapped[float]
+    evidence: Mapped[list] = mapped_column(JSONVariant, default=list)
+
+
+class Silence(Base, TenantMixin):
+    __tablename__ = "channel_silences"
+    id: Mapped[str] = mapped_column(String(256), primary_key=True)
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True))

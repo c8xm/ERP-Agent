@@ -183,7 +183,7 @@ async def test_wecom_external_channel_adapter_signature_and_auto_reply(
     )
     assert ok.status_code == 200
     body = ok.json()
-    assert body["status"] == "replied"
+    assert body["status"] == "draft"
     assert "增值税" in body["reply_text"]
 
 

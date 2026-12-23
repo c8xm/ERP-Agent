@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from erp_agent.adapters.channels.onebot_v11 import OneBotV11Adapter
 from erp_agent.adapters.erp.builtin.connector import BuiltInERPConnector
 from erp_agent.api.deps import get_tenant_id, require_internal_auth
+from erp_agent.channels.delivery_policy import persist_silence
 from erp_agent.channels.guards import HumanTakeoverGuard
 from erp_agent.channels.ingestion import ingest
 from erp_agent.channels.orchestrator import ChannelOrchestrator
@@ -241,11 +242,13 @@ async def onebot_v11_auto_reply_event(
 )
 async def activate_silence(
     req: SilenceToggleRequest,
+    db: AsyncSession = Depends(get_db_session),
     tenant_id: str = Depends(get_tenant_id),
 ) -> dict[str, Any]:
     ttl = await shared_silence_guard.activate_silence(
         tenant_id, req.platform, req.conversation_id, ttl_seconds=req.ttl_seconds
     )
+    await persist_silence(db, tenant_id, req.platform, req.conversation_id, ttl)
     return {"status": "silenced", "ttl_seconds": ttl}
 
 
@@ -255,7 +258,9 @@ async def activate_silence(
 )
 async def release_silence(
     req: SilenceToggleRequest,
+    db: AsyncSession = Depends(get_db_session),
     tenant_id: str = Depends(get_tenant_id),
 ) -> dict[str, str]:
     await shared_silence_guard.release_silence(tenant_id, req.platform, req.conversation_id)
+    await persist_silence(db, tenant_id, req.platform, req.conversation_id, 0)
     return {"status": "resumed"}

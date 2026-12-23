@@ -6,12 +6,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from erp_agent.agents.cs_agent import CSAgent
+from erp_agent.channels.delivery_policy import decide, muted, persist_silence, sensitive
 from erp_agent.channels.guards import AggregatedMessage, HumanTakeoverGuard, MessageDebouncer
-from erp_agent.db.models import ConversationTurn
+from erp_agent.core.config import get_settings
+from erp_agent.db.models import ConversationTurn, ReplyDraft
+from erp_agent.learning.pii_redactor import redact_pii
 from erp_agent.ports.channel import (
     BaseChannelAdapter,
     ChannelDeliveryReceipt,
@@ -61,11 +65,16 @@ class ChannelOrchestrator:
         *,
         immediate: bool = False,
     ) -> InboundHandlingResult:
+        msg.text = redact_pii(msg.text).redacted_text
         # 1. Human agent spoke in this conversation -> 30-min silence guard + capture edit!
         if msg.is_from_human_agent:
             ttl = await self._silence_guard.activate_silence(
                 msg.tenant_id, msg.platform.value, msg.conversation_id
             )
+            async with self._session_factory() as db:
+                await persist_silence(
+                    db, msg.tenant_id, msg.platform.value, msg.conversation_id, ttl
+                )
             turn_id = await self._record_human_override(msg)
             return InboundHandlingResult(
                 status="human_takeover_activated",
@@ -85,6 +94,8 @@ class ChannelOrchestrator:
                 turn_id=turn_id,
             )
 
+        if get_settings().qq_reply_mode == "observe":
+            return InboundHandlingResult(status="observed")
         # 3. Immediate mode (used for synchronous API testing) vs 2.5s debounce window
         if immediate:
             agg = AggregatedMessage(
@@ -119,6 +130,8 @@ class ChannelOrchestrator:
             )
 
         async with self._session_factory() as session:
+            if await muted(session, agg):
+                return InboundHandlingResult(status="silenced")
             erp = self._erp_factory(session)
             agent = CSAgent(
                 tenant_id=agg.tenant_id,
@@ -126,13 +139,19 @@ class ChannelOrchestrator:
                 session=session,
                 llm=self._llm,
             )
-            state = await agent.run(
-                platform=agg.platform,
-                external_user_id=agg.external_user_id,
-                user_text=agg.merged_text,
+            state = (
+                {}
+                if sensitive(agg.merged_text)
+                else await agent.run(
+                    platform=agg.platform,
+                    external_user_id=agg.external_user_id,
+                    user_text=agg.merged_text,
+                )
             )
             reply_text = str(state.get("reply_text") or "").strip()
             customer_profile = state.get("customer_profile")
+            reply_text = redact_pii(reply_text).redacted_text
+            status, score = decide(agg, state, reply_text)
 
             turn = ConversationTurn(
                 tenant_id=agg.tenant_id,
@@ -142,36 +161,61 @@ class ChannelOrchestrator:
                 customer_id=customer_profile["id"] if customer_profile else None,
                 user_message=agg.merged_text,
                 ai_draft=reply_text,
-                final_reply=reply_text,
+                final_reply=None,
                 is_human_takeover=False,
                 suppressed_by_silence=False,
                 metadata_json={
                     "message_ids": agg.message_ids,
-                    "media_urls": agg.media_urls,
+                    "adapter": agg.adapter_name,
                     "tools_called": state.get("tools_called", []),
                 },
             )
             session.add(turn)
-            await session.commit()
-            await session.refresh(turn)
-
-        adapter = self._adapter_resolver(agg.adapter_name)
-        receipt = await adapter.send_reply(
-            ChannelReply(
+            await session.flush()
+            draft = ReplyDraft(
+                id=turn.id,
                 tenant_id=agg.tenant_id,
-                platform=ChannelPlatform(agg.platform),
-                conversation_id=agg.conversation_id,
-                recipient_external_id=agg.external_user_id,
-                text=reply_text,
-                reply_to_message_id=agg.message_ids[-1] if agg.message_ids else None,
+                adapter=agg.adapter_name,
+                status=status,
+                score=score,
+                evidence=[h["id"] for h in state.get("static_hits", []) if "id" in h],
             )
-        )
-        return InboundHandlingResult(
-            status="replied",
-            reply_text=reply_text,
-            receipt=receipt,
-            turn_id=turn.id,
-        )
+            session.add(draft)
+            await session.commit()
+            receipt = None
+            if status == "sending":
+                stopped, _ = await self._silence_guard.is_silenced(
+                    agg.tenant_id, agg.platform, agg.conversation_id
+                )
+                if stopped or await muted(session, agg):
+                    status = "silenced"
+                else:
+                    try:
+                        receipt = await self._adapter_resolver(agg.adapter_name).send_reply(
+                            ChannelReply(
+                                tenant_id=agg.tenant_id,
+                                platform=ChannelPlatform(agg.platform),
+                                conversation_id=agg.conversation_id,
+                                recipient_external_id=agg.external_user_id,
+                                text=reply_text,
+                                reply_to_message_id=agg.message_ids[-1],
+                            )
+                        )
+                    except (TimeoutError, OSError, httpx.HTTPError, ValueError):
+                        status = "unknown"
+                    else:
+                        ref = receipt.external_message_id
+                        if receipt.accepted and ref and "dryrun:" not in ref:
+                            status = "replied"
+                            draft.receipt = ref
+                            turn.final_reply = reply_text
+                        else:
+                            status = "failed"
+                draft.status = status
+                await session.commit()
+            return InboundHandlingResult(
+                status=status, reply_text=reply_text or None, receipt=receipt, turn_id=turn.id
+            )
 
     async def _record_human_override(self, msg: ChannelMessage) -> str:
         async with self._session_factory() as session:

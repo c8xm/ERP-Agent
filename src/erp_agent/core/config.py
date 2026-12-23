@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     onebot_access_token: str | None = None
     onebot_webhook_secret: str = ""
     onebot_group_require_at: bool = True
+    qq_reply_mode: str = "draft"
+    auto_reply_enabled: bool = False
+    qq_auto_adapter: str = "qq_official"
+    rag_auto_threshold: float = Field(0.85, ge=0, le=1)
     qq_internal_ids: str = ""
     qq_system_ids: str = ""
     qq_self_ids: str = ""

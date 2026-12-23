@@ -181,7 +181,7 @@ async def test_onebot_v11_direct_webhook_endpoint_e2e(
     )
     assert dm.status_code == 200
     dm_body = dm.json()
-    assert dm_body["status"] == "replied"
+    assert dm_body["status"] == "draft"
     assert "19" in dm_body["reply_text"]
     assert "1299" in dm_body["reply_text"]
     assert "555" not in dm_body["reply_text"]

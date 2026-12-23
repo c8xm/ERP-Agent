@@ -98,7 +98,7 @@ async def test_langbot_events_qq_auto_reply_and_human_silence_loop(
     )
     assert r1.status_code == 200
     body1 = r1.json()
-    assert body1["status"] == "replied"
+    assert body1["status"] == "draft"
     assert "顺丰" in body1["reply_text"]
 
     # 2. Human agent steps into the same conversation -> activates 30-min silence guard
@@ -157,4 +157,4 @@ async def test_langbot_events_qq_auto_reply_and_human_silence_loop(
         },
     )
     assert r4.status_code == 200
-    assert r4.json()["status"] == "replied"
+    assert r4.json()["status"] == "draft"
