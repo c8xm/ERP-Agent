@@ -45,7 +45,7 @@ async def test_onebot_v11_adapter_signature_parsing_group_at_and_send() -> None:
     assert ignore_hb is True
     assert "meta_event" in reason_hb
 
-    # 3. Group message without @bot ignored; with @bot processed
+    # 3. Both group messages reach the collector
     unmentioned = {
         "post_type": "message",
         "message_type": "group",
@@ -55,7 +55,7 @@ async def test_onebot_v11_adapter_signature_parsing_group_at_and_send() -> None:
         "message_id": 101,
         "message": [{"type": "text", "data": {"text": "随便聊聊"}}],
     }
-    assert adapter.should_ignore_event(unmentioned)[0] is True
+    assert adapter.should_ignore_event(unmentioned)[0] is False
 
     mentioned = {
         "post_type": "message",

@@ -460,3 +460,17 @@ class OpsApprovalRequest(Base, TenantMixin, TimestampMixin):
     decided_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     result_json: Mapped[dict[str, Any] | None] = mapped_column(JSONVariant, nullable=True)
+
+
+class RawMessage(Base, TenantMixin, TimestampMixin):
+    __tablename__ = "raw_messages"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    conversation_key: Mapped[str] = mapped_column(String(64), index=True)
+    sender_key: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(24))
+    body: Mapped[str] = mapped_column(Text)
+    quote_key: Mapped[str | None] = mapped_column(String(64))
+    mentions: Mapped[list] = mapped_column(JSONVariant, default=list)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    processed: Mapped[bool] = mapped_column(default=False)

@@ -15,6 +15,7 @@ from erp_agent.adapters.channels.onebot_v11 import OneBotV11Adapter
 from erp_agent.adapters.erp.builtin.connector import BuiltInERPConnector
 from erp_agent.api.deps import get_tenant_id, require_internal_auth
 from erp_agent.channels.guards import HumanTakeoverGuard
+from erp_agent.channels.ingestion import ingest
 from erp_agent.channels.orchestrator import ChannelOrchestrator
 from erp_agent.core.config import Settings, get_settings
 from erp_agent.core.exceptions import UnauthorizedError
@@ -182,7 +183,7 @@ async def onebot_v11_auto_reply_event(
 ) -> AutoReplyEventResponse:
     """Direct NapCatQQ OneBot v11 HTTP POST webhook (zero-Docker, zero-LangBot).
 
-    - Ignores heartbeats, notices, AI self-echoes, and unmentioned group messages.
+    - Ignores heartbeats, notices, AI self-echoes.
     - Activates 30-minute silence automatically when a real human replies in QQ.
     - Buffers bursts over 2.5s debounce window before replying via NapCatQQ HTTP API.
     """
@@ -203,6 +204,10 @@ async def onebot_v11_auto_reply_event(
         return AutoReplyEventResponse(status=reason)
 
     msg = await adapter.parse_inbound(payload, default_tenant_id=settings.default_tenant_id)
+
+    reason = await ingest(session, msg, settings)
+    if reason:
+        return AutoReplyEventResponse(status=reason)
 
     if immediate:
 

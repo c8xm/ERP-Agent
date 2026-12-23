@@ -47,6 +47,14 @@ class Settings(BaseSettings):
     onebot_access_token: str | None = None
     onebot_webhook_secret: str = ""
     onebot_group_require_at: bool = True
+    qq_internal_ids: str = ""
+    qq_system_ids: str = ""
+    qq_self_ids: str = ""
+    qq_staff_ids: str = ""
+    qq_allowed_group_ids: str = ""
+    qq_learn_private: bool = False
+    learning_enabled: bool = True
+    learning_raw_retention_days: int = Field(30, ge=1)
     auto_init_sqlite: bool = True
 
     # === Phase 3: External WeCom & Odoo Adapters ===

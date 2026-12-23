@@ -83,7 +83,7 @@ class OneBotV11Adapter(BaseChannelAdapter):
         return hmac.compare_digest(provided, expected)
 
     def should_ignore_event(self, payload: dict[str, Any]) -> tuple[bool, str]:
-        """Filter non-chat events, self-echoed bot replies, and unmentioned group chats."""
+        """Filter transport events only. Reply eligibility is decided after collection."""
         post_type = str(payload.get("post_type") or "")
         if post_type not in {"message", "message_sent"}:
             return True, f"ignored_post_type:{post_type or 'unknown'}"
@@ -91,11 +91,6 @@ class OneBotV11Adapter(BaseChannelAdapter):
         msg_id = str(payload.get("message_id") or "")
         if post_type == "message_sent" and msg_id and msg_id in self._recent_ai_message_ids:
             return True, "ignored_ai_self_echo"
-
-        if post_type == "message" and str(payload.get("message_type") or "") == "group":
-            self_id = str(payload.get("self_id") or "")
-            if self._group_require_at and self_id and not self._is_bot_mentioned(payload, self_id):
-                return True, "ignored_group_without_at"
 
         return False, "process"
 
@@ -138,7 +133,7 @@ class OneBotV11Adapter(BaseChannelAdapter):
             sender_name = sender_obj.get("card") or sender_obj.get("nickname")
 
         return ChannelMessage(
-            tenant_id=str(payload.get("tenant_id") or default_tenant_id),
+            tenant_id=default_tenant_id,
             platform=ChannelPlatform.QQ,
             adapter_name=self.adapter_name,
             external_message_id=msg_id,

@@ -1,0 +1,97 @@
+"""Consent, identity and deduplication precede reply policy."""
+
+import hashlib
+import hmac
+import re
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from erp_agent.core.config import Settings
+from erp_agent.db.base import utcnow
+from erp_agent.db.models import RawMessage
+from erp_agent.learning.pii_redactor import redact_pii
+from erp_agent.ports.channel import ChannelMessage
+
+
+def ids(values: str) -> set[str]:
+    return {v.strip() for v in values.split(",") if v.strip()}
+
+
+def token(cfg: Settings, *parts: str) -> str:
+    return hmac.new(
+        cfg.internal_api_key.encode(), "\0".join(parts).encode(), hashlib.sha256
+    ).hexdigest()
+
+
+def references(payload: dict) -> tuple[str, set[str]]:
+    msg = payload.get("message")
+    mentions = set()
+    quote = ""
+    if isinstance(msg, list):
+        for segment in msg:
+            data = segment.get("data") or {}
+            if segment.get("type") == "reply":
+                quote = str(data.get("id") or "")
+            if segment.get("type") == "at":
+                mentions.add(str(data.get("qq") or ""))
+    else:
+        raw = str(msg or payload.get("raw_message") or "")
+        mentions.update(re.findall(r"\[CQ:at,qq=([^,\]]+)", raw))
+        ref = re.search(r"\[CQ:reply,id=([^,\]]+)", raw)
+        quote = ref[1] if ref else ""
+    return quote, mentions
+
+
+async def ingest(db: AsyncSession, msg: ChannelMessage, cfg: Settings) -> str | None:
+    data = msg.raw_payload
+    sender = msg.external_user_id
+    peer = msg.conversation_id.partition(":")[2]
+    self_id = str(data.get("self_id") or "")
+    denied = ids(cfg.qq_internal_ids) | ids(cfg.qq_system_ids)
+    if sender in denied or (not msg.is_group and peer in denied):
+        return "excluded"
+    if msg.is_group and peer not in ids(cfg.qq_allowed_group_ids):
+        return "excluded_group"
+    if data.get("sender", {}).get("bot") or (sender == self_id and not msg.is_from_human_agent):
+        return "ignored_echo"
+    if msg.is_from_human_agent and not msg.is_group and not data.get("target_id"):
+        return "missing_target"
+    quote, mentions = references(data)
+    staff = ids(cfg.qq_self_ids) | ids(cfg.qq_staff_ids)
+    human = msg.is_from_human_agent or sender in staff
+    msg.is_from_human_agent = human
+    learn = cfg.learning_enabled and (msg.is_group or cfg.qq_learn_private)
+    now = utcnow()
+    key = token(cfg, msg.tenant_id, msg.adapter_name, self_id, msg.conversation_id)
+    mid = token(cfg, key, msg.external_message_id)
+    msg.text = redact_pii(msg.text).redacted_text
+    sent = datetime.fromtimestamp(data["time"], UTC) if data.get("time") else now
+    await db.execute(delete(RawMessage).where(RawMessage.expires_at <= now))
+    db.add(
+        RawMessage(
+            id=mid,
+            tenant_id=msg.tenant_id,
+            conversation_key=key,
+            sender_key=token(cfg, key, sender),
+            role="staff" if human else "customer",
+            body=msg.text if learn else "",
+            processed=not learn,
+            quote_key=token(cfg, key, quote) if quote else None,
+            mentions=[token(cfg, key, v) for v in mentions],
+            sent_at=sent,
+            expires_at=now + timedelta(days=cfg.learning_raw_retention_days),
+        )
+    )
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        if await db.get(RawMessage, mid):
+            return "duplicate"
+        raise
+    if msg.is_group and not human and (not self_id or self_id not in mentions):
+        return "collected" if learn else "ignored_group_without_at"
+    return None
