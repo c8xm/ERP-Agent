@@ -1,0 +1,9 @@
+{
+    "exe": "D:\\Softs\\QQNT\\QQ.exe",
+    "title_id": "",
+    "list_name": "消息列表",
+    "edit_id": "",
+    "self_id": "",
+    "row_regex": "^(?<id>\\d+)\\s+(?<sender>\\d+)\\s+(?<text>.+)$",
+    "sessions": []
+}

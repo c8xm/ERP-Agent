@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,7 +16,7 @@ from erp_agent.adapters.erp.builtin.connector import BuiltInERPConnector
 from erp_agent.api.deps import get_tenant_id, require_internal_auth
 from erp_agent.channels.delivery_policy import persist_silence
 from erp_agent.channels.guards import HumanTakeoverGuard
-from erp_agent.channels.ingestion import ingest
+from erp_agent.channels.ingestion import ids, ingest
 from erp_agent.channels.orchestrator import ChannelOrchestrator
 from erp_agent.core.config import Settings, get_settings
 from erp_agent.core.exceptions import UnauthorizedError
@@ -264,3 +264,54 @@ async def release_silence(
     await shared_silence_guard.release_silence(tenant_id, req.platform, req.conversation_id)
     await persist_silence(db, tenant_id, req.platform, req.conversation_id, 0)
     return {"status": "resumed"}
+
+
+class VisibleMessage(BaseModel):
+    kind: str = Field(pattern="^(private|group)$")
+    sender: str = Field(pattern="^[0-9]+$")
+    peer: str = Field(pattern="^[0-9]+$")
+    self_id: str
+    text: str = Field(min_length=1, max_length=8000)
+    message_id: str = Field(min_length=1, max_length=128)
+
+
+@router.post("/channels/uia/events", dependencies=[Depends(require_internal_auth)])
+async def uia_event(
+    event: VisibleMessage,
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+):
+    if event.self_id not in ids(settings.qq_self_ids) or (
+        event.kind == "private" and event.sender not in {event.peer, event.self_id}
+    ):
+        raise HTTPException(422, "Unverified desktop identity")
+    adapter = OneBotV11Adapter()
+    msg = await adapter.parse_inbound(
+        {
+            "post_type": "message_sent" if event.sender == event.self_id else "message",
+            "message_type": event.kind,
+            "message_id": event.message_id,
+            "user_id": event.sender,
+            "self_id": event.self_id,
+            "target_id": event.peer,
+            "group_id": event.peer,
+            "message": [{"type": "text", "data": {"text": event.text}}],
+        },
+        default_tenant_id=settings.default_tenant_id,
+    )
+    msg.adapter_name = "qq_uia"
+    reason = await ingest(session, msg, settings)
+    if reason:
+        return {"status": reason}
+
+    @asynccontextmanager
+    async def borrowed():
+        yield session
+
+    handler = ChannelOrchestrator(
+        silence_guard=shared_silence_guard,
+        erp_factory=lambda db: BuiltInERPConnector(session=db),
+        session_factory=borrowed,
+        adapter_resolver=lambda _: adapter,
+    )
+    return await handler.handle_inbound(msg, immediate=True)
