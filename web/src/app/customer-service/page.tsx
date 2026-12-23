@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from "lucide-react";
 
 type Row = { id:string; question:string; answer:string; status:string; score?:number;
@@ -8,6 +8,12 @@ type Row = { id:string; question:string; answer:string; status:string; score?:nu
 type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number;
   documents:number; unanswered:[string,number][]; tokens:number; cost:number|null };
 type Version = {id:string; version:number; item:string; reviewer:string; created_at:string};
+type Watch = {state:string; view:string|null; bound:boolean; result:string|null};
+const watcherStates:Record<string,string>={
+  offline:"监听器离线",no_qq:"等待你启动 QQ",no_account:"等待已配置的 QQ 账号和可见主窗口",
+  no_private:"请打开客户私聊，滚到消息底部并保持窗口可见",unavailable:"控件变化或连接中断，已暂停",
+  ready:"已识别私聊，等待你核对身份",unsupported:"遇到无法识别的消息，请手动查看 QQ"
+};
 const names:Record<string,string>={draft:"待确认", handoff:"需人工", replied:"已回复", edited:"已纠正",
   adopted:"已采纳", pending:"待审核", failed:"发送失败", unknown:"回执未知", silenced:"已静默",sending:"发送中"};
 const modes:Record<string,string>={draft:"草稿模式",auto:"自动模式",observe:"观察模式"};
@@ -23,6 +29,43 @@ export default function CustomerService(){
   const [tab,setTab]=useState(0), [focus,setFocus]=useState<Row>();
   const [q,setQ]=useState(""),[a,setA]=useState(""),[message,setMessage]=useState("");
   const [busy,setBusy]=useState(false);
+  const [watch,setWatch]=useState<Watch>(), [owner,setOwner]=useState(""), [peer,setPeer]=useState("");
+  const connected=!!stats;
+  useEffect(()=>{
+    if(!connected||busy)return;
+    let active=true, polling=false;
+    async function poll(){
+      if(polling)return;
+      polling=true;
+      try{
+        const [rows,metrics]=await Promise.all([api("drafts"),api("drafts/metrics")]);
+        if(!active)return;
+        setStats(metrics);setDrafts(rows);
+        if(tab===0&&!focus&&rows.length)choose(rows[0]);
+        if(tenant==="default"){
+          const status=await api("channels/uia/watch");
+          if(active)setWatch(status);
+        }
+      }catch{if(active)setWatch(undefined)}
+      finally{polling=false}
+    }
+    void poll();
+    const timer=setInterval(poll,2500);
+    return ()=>{active=false;clearInterval(timer)};
+    // Keep the selected draft and unsaved edits intact while new rows arrive.
+  },[connected,busy,key,tenant,tab,focus?.id]);
+  useEffect(()=>{setPeer("")},[watch?.view]);
+  async function bindChat(stop=false){
+    setBusy(true);setMessage("");
+    try{
+      const state=await api("channels/uia/watch/"+(stop?"stop":"bind"),stop?{}:{
+        view:watch?.view,self_id:owner.trim(),peer:peer.trim()
+      });
+      setWatch(state);setPeer("");
+      setMessage(stop?"已停止接收新消息":"已绑定，仅处理之后的新消息");
+    }catch{setMessage("绑定操作失败，请核对号码、排除名单、窗口和草稿模式，再重试。")}
+    finally{setBusy(false)}
+  }
   const list=tab===0?drafts:reviews;
   function choose(row?:Row){
     setFocus(row);setQ(row?.question||"");setA(row?.answer||"");
@@ -46,7 +89,7 @@ export default function CustomerService(){
     }catch(error){setMessage(error instanceof Error?error.message:"无法连接本机服务")}
     finally{setBusy(false)}
   }
-  function reset(){setStats(undefined);setDrafts([]);setReviews([]);setVersions([]);choose();setMessage("")}
+  function reset(){setWatch(undefined);setOwner("");setPeer("");setStats(undefined);setDrafts([]);setReviews([]);setVersions([]);choose();setMessage("")}
   function review(action:string){void refresh("reviews/"+focus?.id,{question:q,answer:a,action})}
   return <main className="mx-auto max-w-7xl px-4 md:px-8 pb-12">
     <header className="flex flex-wrap items-center justify-between gap-4 py-6 border-b border-slate-200">
@@ -61,9 +104,26 @@ export default function CustomerService(){
       <label className="text-sm w-full sm:w-72">管理密钥<input className={field} type="password" required autoComplete="off"
         value={key} onChange={e=>{reset();setKey(e.target.value)}}/></label>
       <button disabled={busy} className={primary}><RefreshCw size={16}/>{busy?"同步中":stats?"刷新队列":"连接本机服务"}</button>
-      {stats&&<button type="button" className={plain} onClick={()=>{reset();setKey("")}}>断开</button>}
+      {stats&&<button type="button" className={plain} onClick={()=>{reset();setKey("")}}>退出工作台</button>}
       <span role="status" className="text-sm py-3 text-slate-600">{message}</span>
     </form>
+    {stats&&tenant==="default"&&<section className="mb-5 rounded-xl border bg-white p-5 space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="font-semibold">QQ 私聊 · 只读监听</h2>
+        <span role="status" className="text-sm text-teal-800">{!watch?"正在检查连接…":
+          watch.bound&&watch.state==="ready"?"已绑定，等待新消息":watcherStates[watch.state]}</span>
+        {watch?.bound&&<button className={plain} disabled={busy} onClick={()=>bindChat(true)}>停止监听当前会话</button>}
+      </div>
+      {watch?.bound?<p className="text-sm text-slate-600">
+        仅生成草稿，请核对后自行发送。切换会话会解除绑定，退出工作台不会停止后台监听。
+        {watch.result&&" 最近处理结果 · "+(watch.result==="human_takeover_activated"?"人工接管，静默 30 分钟":names[watch.result]||watch.result)}
+      </p>:watch?.view&&<form className="flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();void bindChat()}}>
+        <label className="text-sm">本人 QQ 号<input required autoComplete="off" inputMode="numeric" pattern="[1-9][0-9]{4,11}" className={field} value={owner} onChange={e=>setOwner(e.target.value)}/></label>
+        <label className="text-sm">当前客户 QQ 号<input required autoComplete="off" inputMode="numeric" pattern="[1-9][0-9]{4,11}" className={field} value={peer} onChange={e=>setPeer(e.target.value)}/></label>
+        <button className={primary} disabled={busy||!peer||!owner}>确认并绑定当前私聊</button>
+        <p className="text-sm text-slate-600 w-full">请核对当前窗口、本人和客户号码。QQ 不提供号码验证，请勿绑定群聊、内部账号或系统号。只处理绑定后新出现的文字。</p>
+      </form>}
+    </section>}
     {stats&&<section aria-label="近七日咨询指标" className="grid grid-cols-2 md:grid-cols-5 gap-5 bg-slate-900 text-white rounded-xl p-6">
       {[["近 7 日咨询",stats.total],["自动回复率",stats.auto],["转人工率",stats.handoff],["被纠正率",stats.corrected],["有效知识",stats.documents]].map(([title,value],i)=>
         <div key={title}><div className="text-sm text-slate-300">{title}</div><strong className="text-2xl font-medium">{i>0&&i<4?(Number(value)*100).toFixed(1)+"%":value}</strong></div>)}

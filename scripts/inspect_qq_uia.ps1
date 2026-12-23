@@ -2,7 +2,8 @@
 # One local snapshot. Do not load the live assistant, clipboard or .env.
 param(
     [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$AccountNickname,
-    [string]$Exe = 'D:\Softs\QQNT\QQ.exe'
+    [string]$Exe = 'D:\Softs\QQNT\QQ.exe',
+    [switch]$Library
 )
 $ErrorActionPreference = 'Stop'
 
@@ -12,13 +13,15 @@ function Find-QQClass($Nodes, [string]$Token) {
     }
 }
 
-function Get-QQStructure {
+function Get-QQStructure([switch]$IncludeControls) {
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     $scope = [System.Windows.Automation.TreeScope]::Descendants
     $any = [System.Windows.Automation.Condition]::TrueCondition
     $button = [System.Windows.Automation.ControlType]::Button
+    $processes = @(Get-Process -Name QQ -ErrorAction SilentlyContinue)
+    if ($IncludeControls -and !$processes.Count) { return @{ status = 'no_qq' } }
     $windows = @(
-        foreach ($p in Get-Process -Name QQ -ErrorAction SilentlyContinue) {
+        foreach ($p in $processes) {
             if ($p.Path -ne $Exe -or $p.MainWindowHandle -eq 0) { continue }
             $root = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
             if ($root.Current.IsOffscreen) { continue }
@@ -30,10 +33,10 @@ function Get-QQStructure {
         }
     )
     if ($windows.Count -ne 1) { return @{ status = 'account_missing_or_ambiguous' } }
-    Measure-QQLayout $windows[0].Nodes
+    Measure-QQLayout $windows[0].Nodes -IncludeControls:$IncludeControls
 }
 
-function Measure-QQLayout($nodes) {
+function Measure-QQLayout($nodes, [switch]$IncludeControls) {
     $scope = [System.Windows.Automation.TreeScope]::Descendants
     $any = [System.Windows.Automation.Condition]::TrueCondition
     $button = [System.Windows.Automation.ControlType]::Button
@@ -64,6 +67,7 @@ function Measure-QQLayout($nodes) {
         return @{ status = 'missing_or_ambiguous'; control = 'editor' }
     }
     $editor = $editors[0]
+    if ($IncludeControls) { return @{ status = 'ready'; layout = $layout } }
     $parts = $layout.list[0].FindAll($scope, $any)
     $rows = @(Find-QQClass $parts 'message')
     $bubbles = @(Find-QQClass $parts 'msg-content-container')
@@ -95,6 +99,7 @@ function Measure-QQLayout($nodes) {
     }
 }
 
+if ($Library) { return }
 try {
     Get-QQStructure | ConvertTo-Json -Compress
 } catch {

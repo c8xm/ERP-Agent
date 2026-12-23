@@ -64,6 +64,23 @@ QQ_REPLY_MODE 可用 observe、draft、auto。默认 draft 仅生成草稿。正
 | M12 | uv run --frozen pytest |
 | M13 | test_uia.py |
 | M14 | test_qq_inspector.py，另按下方说明单次校准 |
+| M15 | test_qq_watch.py、test_qq_inspector.py 和 npm.cmd --prefix web run typecheck -- --incremental false |
+
+## 当前 QQ 私聊的实时草稿
+
+按开头的命令启动单进程后端和工作台。保持本机 .env 中 QQ_REPLY_MODE=draft、AUTO_REPLY_ENABLED=false，填好 QQ_INTERNAL_IDS 和已知的 QQ_SYSTEM_IDS。使用 PowerShell 7 单独启动监听器，不需启动旧的 start_qq_uia.ps1。
+
+```powershell
+Set-Location -LiteralPath "E:\ERP Agent"
+.\scripts\watch_qq_private.ps1 -AccountNickname "替换为本人登录昵称"
+```
+
+1. 自己登录官方 QQ，在主窗口打开一条已读客户私聊，保持消息列表停在底部，窗口可见。无需将 QQ 置于最前。监听器不会唤起窗口。
+2. 打开 [本机客服工作台](http://127.0.0.1:3000/customer-service)，用 default 租户和本机 .env 的 INTERNAL_API_KEY 连接。核对当前窗口，填写本人和对方 QQ 号，点击“确认并绑定当前私聊”。仅绑定已确认的客户。控件无法核实号码是否填对，内部和系统号过滤依赖正确录入与配置，内置的系统名称过滤不能覆盖所有账号。
+3. 监听器在第一次收到绑定时记录列表末尾的控件编号。既有消息不处理。此后只读取该窗口追加的普通文字。相邻文字等待 2.5 秒合并。问题在本机脱敏后进入客服流程。工作台约每 2.5 秒刷新队列，保留正在编辑的内容。选中最新问题核对并复制草稿，自己回 QQ 发送。人工气泡只触发 30 分钟静默，不采集人工回复正文。要记录最终回复请手工确认。
+4. 点击“停止监听当前会话”解除绑定。关闭网页不会停止监听，已提交的模型调用可能继续完成。绑定仅保存在本机后端内存中，重启、检测到会话变化、控件不明确或心跳超时后需重新绑定。以前台命令运行时可按 Ctrl+C 退出脚本。
+
+监听器只支持一个当前私聊，无法读取未打开的会话或安全地后台切换。它用进程、标题和控件运行时编号检查窗口连续性，不以昵称推断号码。图片、卡片和复杂消息请手工处理。最小化、锁屏、滚动、重绘、短暂切换或模型调用期间大量消息可能导致暂停、漏读或重复。请在 QQ 核实原会话。绑定记录本身不持久化，但本机客服数据库会保留客户会话编号、脱敏问题及草稿。不要上传数据库或导出文件。
 
 ## 豆包私聊草稿
 

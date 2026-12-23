@@ -15,6 +15,7 @@ from erp_agent.api.v1 import (
     orders,
     reviews,
     skus,
+    uia_watch,
 )
 
 v1_router = APIRouter(prefix="/api/v1")
@@ -30,3 +31,4 @@ v1_router.include_router(agents.router)
 v1_router.include_router(learning.router)
 v1_router.include_router(reviews.router)
 v1_router.include_router(drafts.router)
+v1_router.include_router(uia_watch.router)
