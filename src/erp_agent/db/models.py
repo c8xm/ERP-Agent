@@ -531,3 +531,15 @@ class Candidate(Base, TenantMixin, TimestampMixin):
     confidence: Mapped[float]
     status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
     note: Mapped[str] = mapped_column(Text, default="")
+
+
+class KnowledgeVersion(Base, TenantMixin, TimestampMixin):
+    __tablename__ = "knowledge_versions"
+    __table_args__ = (UniqueConstraint("tenant_id", "item", "version"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    item: Mapped[str] = mapped_column(String(64), index=True)
+    version: Mapped[int]
+    document_id: Mapped[str] = mapped_column(ForeignKey("knowledge_documents.id"))
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("qa_candidates.id"))
+    reviewer: Mapped[str]
+    note: Mapped[str]

@@ -150,8 +150,8 @@ async def review_update_knowledge_document(
             KnowledgeDocument.id == doc_id,
         )
     )
-    if doc is None:
-        raise NotFoundError(f"Knowledge document '{doc_id}' not found.")
+    if doc is None or doc.source_type != "manual":
+        raise NotFoundError(f"Editable manual document '{doc_id}' not found.")
 
     text_changed = False
     if req.title is not None:
@@ -193,8 +193,8 @@ async def delete_knowledge_document(
             KnowledgeDocument.id == doc_id,
         )
     )
-    if doc is None:
-        raise NotFoundError(f"Knowledge document '{doc_id}' not found.")
+    if doc is None or doc.source_type != "manual":
+        raise NotFoundError(f"Editable manual document '{doc_id}' not found.")
     await session.delete(doc)
     await session.commit()
 

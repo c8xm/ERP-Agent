@@ -12,6 +12,7 @@ from erp_agent.api.v1 import (
     learning,
     media,
     orders,
+    reviews,
     skus,
 )
 
@@ -26,3 +27,4 @@ v1_router.include_router(orders.router)
 v1_router.include_router(media.router)
 v1_router.include_router(agents.router)
 v1_router.include_router(learning.router)
+v1_router.include_router(reviews.router)
