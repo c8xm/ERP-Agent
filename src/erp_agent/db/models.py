@@ -510,3 +510,13 @@ class Usage(Base, TenantMixin, TimestampMixin):
     tokens: Mapped[int]
     cost: Mapped[float | None]
     duration_ms: Mapped[int | None]
+
+
+class KnowledgeEmbedding(Base, TenantMixin):
+    __tablename__ = "knowledge_embeddings"
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    model_key: Mapped[str] = mapped_column(String(256), primary_key=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    vector: Mapped[list] = mapped_column(JSONVariant)

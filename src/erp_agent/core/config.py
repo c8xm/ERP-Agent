@@ -87,6 +87,7 @@ class Settings(BaseSettings):
     llm_api_key: str | None = None
     llm_model: str = "deepseek-flash"
     llm_temperature: float = 0.2
+    embedding_provider: str = "deterministic"
     embedding_base_url: str | None = None
     embedding_api_key: str | None = None
     embedding_model: str = "text-embedding-3-small"

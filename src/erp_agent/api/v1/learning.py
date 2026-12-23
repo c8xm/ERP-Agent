@@ -11,13 +11,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from erp_agent.api.deps import get_tenant_id, require_internal_auth
-from erp_agent.core.config import get_settings
 from erp_agent.core.exceptions import NotFoundError
 from erp_agent.db.models import KnowledgeDocument
 from erp_agent.db.session import get_db_session
 from erp_agent.learning.pii_redactor import redact_pii
 from erp_agent.learning.pipeline import SelfLearningPipeline
-from erp_agent.learning.rag_store import KnowledgeRAGStore, compute_deterministic_embedding
+from erp_agent.learning.rag_store import KnowledgeRAGStore
 
 router = APIRouter(tags=["knowledge-and-learning"])
 
@@ -170,10 +169,7 @@ async def review_update_knowledge_document(
         doc.content_hash = hashlib.sha256(
             f"{doc.category}:{doc.title}\n{doc.content}".encode()
         ).hexdigest()
-        doc.embedding_json = compute_deterministic_embedding(
-            f"{doc.title}\n{doc.content}",
-            dim=get_settings().embedding_dim,
-        )
+        await KnowledgeRAGStore(session).index(doc)
 
     await session.commit()
     await session.refresh(doc)
@@ -245,3 +241,10 @@ async def run_offline_learning(
         skipped_empty=report.skipped_empty,
         redactions_applied=report.redactions_applied,
     )
+
+
+@router.post("/knowledge/reindex", dependencies=[Depends(require_internal_auth)])
+async def rebuild_index(
+    tenant_id: str = Depends(get_tenant_id), session: AsyncSession = Depends(get_db_session)
+) -> dict:
+    return {"indexed": await KnowledgeRAGStore(session).reindex(tenant_id)}

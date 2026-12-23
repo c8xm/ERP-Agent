@@ -7,11 +7,12 @@ import math
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from erp_agent.core.config import get_settings
-from erp_agent.db.models import KnowledgeDocument
+from erp_agent.db.models import KnowledgeDocument, KnowledgeEmbedding
+from erp_agent.learning.embeddings import Encoder
 from erp_agent.learning.pii_redactor import redact_pii
 
 _TOKEN_RE = re.compile(r"[\u4e00-\u9fff]|[a-zA-Z0-9]+")
@@ -71,7 +72,34 @@ class KnowledgeRAGStore:
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
-        self._dim = get_settings().embedding_dim
+        self.encoder = Encoder(get_settings())
+
+    async def index(self, doc: KnowledgeDocument) -> None:
+        vec = await self.encoder.embed(f"{doc.title}\n{doc.content}")
+        await self._session.merge(
+            KnowledgeEmbedding(
+                document_id=doc.id,
+                tenant_id=doc.tenant_id,
+                model_key=self.encoder.key,
+                content_hash=doc.content_hash,
+                vector=vec,
+            )
+        )
+
+    async def reindex(self, tenant: str) -> int:
+        docs = (
+            await self._session.scalars(
+                select(KnowledgeDocument).where(
+                    KnowledgeDocument.tenant_id == tenant,
+                    KnowledgeDocument.is_active.is_(True),
+                    KnowledgeDocument.source_type.in_(("manual", "approved")),
+                )
+            )
+        ).all()
+        for doc in docs:
+            await self.index(doc)
+        await self._session.commit()
+        return len(docs)
 
     async def upsert_document(
         self,
@@ -100,9 +128,6 @@ class KnowledgeRAGStore:
         if existing is not None:
             return existing
 
-        embedding = compute_deterministic_embedding(
-            f"{redacted_title}\n{redacted_content}", dim=self._dim
-        )
         doc = KnowledgeDocument(
             tenant_id=tenant_id,
             title=redacted_title,
@@ -111,24 +136,13 @@ class KnowledgeRAGStore:
             source_type=source_type,
             source_ref=source_ref,
             content_hash=content_hash,
-            embedding_json=embedding,
+            embedding_json=[],
             is_active=True,
         )
         self._session.add(doc)
         await self._session.flush()
 
-        # Sync native pgvector column when running on PostgreSQL
-        bind = self._session.get_bind()
-        if bind is not None and bind.dialect.name == "postgresql":
-            vec_literal = "[" + ",".join(f"{x:.6f}" for x in embedding) + "]"
-            await self._session.execute(
-                text(
-                    "UPDATE knowledge_documents SET embedding = CAST(:vec AS vector) "
-                    "WHERE id = :doc_id AND tenant_id = :tenant_id"
-                ),
-                {"vec": vec_literal, "doc_id": doc.id, "tenant_id": tenant_id},
-            )
-
+        await self.index(doc)
         if auto_commit:
             await self._session.commit()
             await self._session.refresh(doc)
@@ -143,7 +157,7 @@ class KnowledgeRAGStore:
         top_k: int = 5,
         min_score: float = 0.05,
     ) -> list[KnowledgeHit]:
-        query_vec = compute_deterministic_embedding(query, dim=self._dim)
+        query_vec = await self.encoder.embed(query)
 
         stmt = select(KnowledgeDocument).where(
             KnowledgeDocument.tenant_id == tenant_id,
@@ -152,11 +166,21 @@ class KnowledgeRAGStore:
         if category:
             stmt = stmt.where(KnowledgeDocument.category == category)
 
-        docs = (await self._session.scalars(stmt)).all()
+        stmt = stmt.outerjoin(
+            KnowledgeEmbedding,
+            (KnowledgeEmbedding.document_id == KnowledgeDocument.id)
+            & (KnowledgeEmbedding.content_hash == KnowledgeDocument.content_hash)
+            & (KnowledgeEmbedding.model_key == self.encoder.key),
+        ).add_columns(KnowledgeEmbedding.vector)
+        docs = (await self._session.execute(stmt)).all()
         scored: list[KnowledgeHit] = []
         q_lower = query.lower().strip()
-        for doc in docs:
-            sim = cosine_similarity(query_vec, list(doc.embedding_json or []))
+        for doc, vector in docs:
+            if vector is None:
+                if get_settings().embedding_provider != "deterministic":
+                    continue
+                vector = doc.embedding_json
+            sim = cosine_similarity(query_vec, list(vector or []))
             # Mild lexical boost when query substring appears directly
             if q_lower and (q_lower in doc.title.lower() or q_lower in doc.content.lower()):
                 sim = min(1.0, sim + 0.25)
