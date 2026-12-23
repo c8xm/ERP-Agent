@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     qq_allowed_group_ids: str = ""
     qq_learn_private: bool = False
     learning_pair_window_seconds: int = Field(600, ge=1)
+    learning_interval_seconds: int = Field(120, ge=0)
     learning_enabled: bool = True
     learning_raw_retention_days: int = Field(30, ge=1)
     auto_init_sqlite: bool = True

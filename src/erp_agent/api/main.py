@@ -66,9 +66,18 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if not settings.qq_app_id or not settings.qq_app_secret or not settings.qq_internal_ids:
             raise RuntimeError("Configure official QQ credentials and excluded OpenIDs")
         worker = asyncio.create_task(run_gateway(settings))
+    learner = None
+    if settings.learning_enabled and settings.learning_interval_seconds:
+        from erp_agent.learning.worker import run_worker
+
+        learner = asyncio.create_task(run_worker(settings))
     try:
         yield
     finally:
+        if learner:
+            learner.cancel()
+            with suppress(asyncio.CancelledError):
+                await learner
         if worker:
             worker.cancel()
             with suppress(asyncio.CancelledError):

@@ -1,3 +1,5 @@
+[KTR QQ 客服与知识审核工作台 · Windows 启动、配置和验收](docs/qq-service.md)
+
 # ERP-Agent (v3 Omnichannel + Multi-ERP Pluggable AI Commerce Hub)
 
 Industrial-grade, native multi-tenant (`tenant_id`) hexagonal architecture unifying omnichannel customer messaging (QQ / WeCom / WeChat / Feishu / DingTalk / E-commerce via Apache-2.0 LangBot + NapCatQQ dumb channel proxies) with pluggable ERP backends (`BuiltInERP`, Jushuitan, Wangdiantong, Kingdee, Yonyou, Odoo).

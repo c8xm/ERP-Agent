@@ -18,6 +18,32 @@ from erp_agent.db.base import Base
 from erp_agent.db.session import build_async_engine, get_db_session
 
 
+@pytest.fixture(autouse=True)
+def isolate_channels(monkeypatch):
+    # Never contact configured customer endpoints or spend the operator's budget in tests.
+    from erp_agent.core.config import Settings
+
+    cfg = get_settings()
+    for key, field in Settings.model_fields.items():
+        if (
+            key.startswith(
+                (
+                    "llm_",
+                    "embedding_",
+                    "qq_",
+                    "onebot_",
+                    "learning_",
+                    "langbot_",
+                    "wecom_",
+                    "auto_reply_",
+                    "rag_",
+                )
+            )
+            or key == "default_tenant_id"
+        ):
+            monkeypatch.setattr(cfg, key, field.default)
+
+
 @pytest_asyncio.fixture
 async def async_engine(tmp_path: Path) -> AsyncIterator[AsyncEngine]:
     test_db_url = os.environ.get("TEST_DATABASE_URL")
