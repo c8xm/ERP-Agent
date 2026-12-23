@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from erp_agent.db.models import ConversationTurn
+from erp_agent.db.models import Candidate, ConversationTurn
 from erp_agent.learning.pii_redactor import is_static_knowledge_candidate, redact_pii
 
 
@@ -90,25 +91,21 @@ async def test_offline_self_learning_pipeline_redacts_pii_and_excludes_dynamic_t
     assert run_resp.status_code == 200
     report = run_resp.json()
     assert report["scanned_turns"] == 2
-    assert report["learned_docs"] == 1
+    assert report["learned_docs"] == 0
+    assert report["candidates"] == 1
     assert report["skipped_dynamic"] == 1
     assert report["redactions_applied"] >= 3
 
-    # Search RAG: static firmware FAQ is indexed cleanly with ZERO leaked PII
-    search_resp = await api_client.get(
-        "/api/v1/knowledge/search",
-        headers={"X-Tenant-ID": "tenant_alpha"},
-        params={"query": "固件刷机升级"},
-    )
-    assert search_resp.status_code == 200
-    hits = search_resp.json()
-    assert len(hits) == 1
-    assert hits[0]["source_type"] == "human_edit"
-    assert "TF 卡根目录" in hits[0]["content"]
-    assert "13900001111" not in hits[0]["content"]
-    assert "support@ktpocket.example.com" not in hits[0]["content"]
-    assert "ORD-TEST9988" not in hits[0]["content"]
-    assert "[PHONE]" in hits[0]["content"]
+    hits = (
+        await api_client.get(
+            "/api/v1/knowledge/search", headers=internal_headers, params={"query": "固件刷机升级"}
+        )
+    ).json()
+    assert hits == []
+    row = (await db_session.scalars(select(Candidate))).one()
+    assert row.status == "pending" and "TF 卡根目录" in row.answer
+    assert "[PHONE]" in row.question and "ORD-TEST9988" not in row.answer
+    assert "support@" not in row.answer
 
     # Re-running batch is idempotent (all turns already marked learned_at)
     rerun = (await api_client.post("/api/v1/learning/run", headers=internal_headers)).json()

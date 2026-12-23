@@ -161,6 +161,7 @@ class KnowledgeRAGStore:
 
         stmt = select(KnowledgeDocument).where(
             KnowledgeDocument.tenant_id == tenant_id,
+            KnowledgeDocument.source_type.in_(("manual", "approved")),
             KnowledgeDocument.is_active.is_(True),
         )
         if category:

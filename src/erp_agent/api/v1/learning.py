@@ -68,6 +68,7 @@ class LearningRunResponse(BaseModel):
 
     tenant_id: str
     scanned_turns: int
+    candidates: int
     learned_docs: int
     skipped_dynamic: int
     skipped_empty: int
@@ -236,6 +237,7 @@ async def run_offline_learning(
     return LearningRunResponse(
         tenant_id=report.tenant_id,
         scanned_turns=report.scanned_turns,
+        candidates=report.candidates,
         learned_docs=report.learned_docs,
         skipped_dynamic=report.skipped_dynamic,
         skipped_empty=report.skipped_empty,

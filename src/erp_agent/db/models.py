@@ -520,3 +520,14 @@ class KnowledgeEmbedding(Base, TenantMixin):
     model_key: Mapped[str] = mapped_column(String(256), primary_key=True)
     content_hash: Mapped[str] = mapped_column(String(64))
     vector: Mapped[list] = mapped_column(JSONVariant)
+
+
+class Candidate(Base, TenantMixin, TimestampMixin):
+    __tablename__ = "qa_candidates"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    sources: Mapped[list] = mapped_column(JSONVariant, default=list)
+    confidence: Mapped[float]
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
