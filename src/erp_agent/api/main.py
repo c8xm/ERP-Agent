@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -58,7 +59,20 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         engine = get_engine()
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-    yield
+    worker = None
+    if settings.qq_official_enabled:
+        from erp_agent.adapters.channels.qq_official import run_gateway
+
+        if not settings.qq_app_id or not settings.qq_app_secret or not settings.qq_internal_ids:
+            raise RuntimeError("Configure official QQ credentials and excluded OpenIDs")
+        worker = asyncio.create_task(run_gateway(settings))
+    try:
+        yield
+    finally:
+        if worker:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
 
 
 def create_app() -> FastAPI:

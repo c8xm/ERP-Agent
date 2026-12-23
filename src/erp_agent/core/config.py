@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     onebot_access_token: str | None = None
     onebot_webhook_secret: str = ""
     onebot_group_require_at: bool = True
+    qq_app_id: str = ""
+    qq_app_secret: str = ""
+    qq_official_enabled: bool = False
+    qq_trust_group_admins: bool = False
     qq_reply_mode: str = "draft"
     auto_reply_enabled: bool = False
     qq_auto_adapter: str = "qq_official"

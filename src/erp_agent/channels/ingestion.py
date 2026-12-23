@@ -55,7 +55,7 @@ async def ingest(db: AsyncSession, msg: ChannelMessage, cfg: Settings) -> str | 
         return "excluded"
     if msg.is_group and peer not in ids(cfg.qq_allowed_group_ids):
         return "excluded_group"
-    if data.get("sender", {}).get("bot") or (sender == self_id and not msg.is_from_human_agent):
+    if (data.get("sender") or {}).get("bot") or (sender == self_id and not msg.is_from_human_agent):
         return "ignored_echo"
     if msg.is_from_human_agent and not msg.is_group and not data.get("target_id"):
         return "missing_target"
@@ -72,7 +72,17 @@ async def ingest(db: AsyncSession, msg: ChannelMessage, cfg: Settings) -> str | 
         return "ignored_echo"
     quote, mentions = references(data)
     staff = ids(cfg.qq_self_ids) | ids(cfg.qq_staff_ids)
-    human = msg.is_from_human_agent or sender in staff
+    human = (
+        msg.is_from_human_agent
+        or sender in staff
+        or (
+            msg.is_group
+            and cfg.qq_trust_group_admins
+            and (data.get("sender") or {}).get("role") in {"admin", "owner"}
+        )
+    )
+    if not msg.is_group and sender in staff and not msg.is_from_human_agent:
+        return "excluded"
     msg.is_from_human_agent = human
     learn = cfg.learning_enabled and (msg.is_group or cfg.qq_learn_private)
     now = utcnow()
