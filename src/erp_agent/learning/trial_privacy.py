@@ -34,7 +34,17 @@ def outbound(purpose: str, prompt: str) -> str | None:
         payload = json.loads(prompt)
         if not isinstance(payload, dict):
             return None
-        if purpose == "learning" and set(payload) == {"q", "a"}:
+        if purpose == "group_triage" and set(payload) == {"context", "messages"}:
+            context, messages = payload["context"], payload["messages"]
+            if not (
+                isinstance(context, list)
+                and isinstance(messages, list)
+                and len(context) <= 8
+                and 1 <= len(messages) <= 6
+            ):
+                return None
+            fields = context + messages
+        elif purpose == "learning" and set(payload) == {"q", "a"}:
             fields = [payload["q"], payload["a"]]
         elif (
             purpose == "chat"
@@ -58,6 +68,11 @@ def outbound(purpose: str, prompt: str) -> str | None:
             for s in clean
         ):
             return None
+        if purpose == "group_triage":
+            return json.dumps(
+                {"context": clean[: len(context)], "messages": clean[len(context) :]},
+                ensure_ascii=False,
+            )
         result = (
             {"q": clean[0], "a": clean[1]}
             if purpose == "learning"
