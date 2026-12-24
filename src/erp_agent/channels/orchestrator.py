@@ -146,7 +146,11 @@ class ChannelOrchestrator:
                 erp=erp,
                 session=session,
                 llm=self._llm,
-                private_draft=agg.adapter_name == "qq_uia" and not agg.is_group,
+                private_draft=(
+                    agg.adapter_name == "qq_uia"
+                    or (get_settings().trial_doubao and agg.tenant_id == "nap-trial")
+                )
+                and not agg.is_group,
             )
             state = (
                 {}
@@ -183,6 +187,9 @@ class ChannelOrchestrator:
                     "message_ids": agg.message_ids,
                     "adapter": agg.adapter_name,
                     "tools_called": state.get("tools_called", []),
+                    "draft_source": state.get("draft_source")
+                    if reason is None or (not agg.is_group and reply_text.endswith(("？", "?")))
+                    else None,
                     "needs_human": bool(reason),
                     "human_reason": reason,
                     "qq_label": redact_pii(agg.sender_name or "").redacted_text[:80]

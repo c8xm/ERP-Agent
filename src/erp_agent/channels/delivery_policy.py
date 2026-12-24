@@ -68,7 +68,10 @@ def specialist_draft(agg: AggregatedMessage, state: dict, status: str, score: fl
     else:
         ask = (
             reply
-            if agg.adapter_name == "qq_uia"
+            if (
+                agg.adapter_name == "qq_uia"
+                or (get_settings().trial_doubao and agg.tenant_id == "nap-trial")
+            )
             and reply.endswith(("？", "?"))
             and not state.get("model_failed")
             else ""

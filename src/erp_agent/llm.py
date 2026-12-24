@@ -90,7 +90,20 @@ class OpenAIProvider:
         c = self.cfg
         if not c.llm_api_key or c.llm_provider not in {"deepseek", "doubao"}:
             return None
-        clean = redact_pii(prompt).redacted_text
+        if c.trial_doubao:
+            from erp_agent.learning.trial_privacy import ARK_URL, outbound
+
+            if (
+                tenant != "nap-trial"
+                or c.llm_provider != "doubao"
+                or c.llm_base_url.rstrip("/") != ARK_URL
+            ):
+                return None
+            clean = outbound(purpose, prompt)
+            if not clean:
+                return None
+        else:
+            clean = redact_pii(prompt).redacted_text
         payload = {
             "model": c.llm_model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": clean}],

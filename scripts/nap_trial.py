@@ -110,9 +110,23 @@ async def lifespan(app):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-def make_app():
+def make_app(*, doubao=False):
+    from erp_agent.learning.trial_privacy import ARK_URL
+
     cfg = get_settings()
-    cfg.llm_api_key = None
+    if cfg.qq_reply_mode != "draft" or cfg.auto_reply_enabled:
+        raise ValueError("Trial is draft-only")
+    cfg.trial_doubao = doubao
+    if doubao:
+        if (
+            cfg.llm_provider != "doubao"
+            or not cfg.llm_api_key
+            or not cfg.llm_model
+            or cfg.llm_base_url.rstrip("/") != ARK_URL
+        ):
+            raise ValueError("Expected an official Ark model configuration")
+    else:
+        cfg.llm_api_key = None
     cfg.embedding_provider = "deterministic"
     cfg.embedding_api_key = None
     cfg.embedding_base_url = None
@@ -146,4 +160,14 @@ def make_app():
 
 
 if __name__ == "__main__":
-    uvicorn.run(make_app(), host="127.0.0.1", port=18080, log_config=None, access_log=False)
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--doubao", action="store_true")
+    uvicorn.run(
+        make_app(doubao=parser.parse_args().doubao),
+        host="127.0.0.1",
+        port=18080,
+        log_config=None,
+        access_log=False,
+    )

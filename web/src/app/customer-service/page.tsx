@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from "lucide-react";
 
-type Row = { id:string; question:string; answer:string; status:string; score?:number;
+type Row = { id:string; question:string; answer:string; status:string; score?:number; draft_source?:string;
   needs_human?:boolean; human_reason?:string; qq_number?:string; qq_label?:string; created_at?:string;
   confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[] };
-type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number;
+type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number; trial_doubao?:boolean;
   documents:number; unanswered:[string,number][]; tokens:number; cost:number|null };
 type Version = {id:string; version:number; item:string; reviewer:string; created_at:string};
 type Watch = {state:string; view:string|null; bound:boolean; result:string|null;
@@ -134,12 +134,12 @@ export default function CustomerService(){
   return <main className="mx-auto max-w-7xl px-4 md:px-8 pb-12">
     <header className="flex flex-wrap items-center justify-between gap-4 py-6 border-b border-slate-200">
       <div className="flex items-center gap-3"><span className="bg-teal-800 p-3 rounded-xl text-white"><Headphones/></span>
-        <div><h1 className="font-semibold text-xl">KTR 客服工作台{trial?" · 小号本地试跑":""}</h1>
+        <div><h1 className="font-semibold text-xl">KTR 客服工作台{trial?" · 小号试跑":""}</h1>
           <div className="text-sm text-teal-800">{stats?modes[stats.mode]:"等待连接"}</div></div></div>
       <a href="/" className={plain}><ArrowLeft size={16}/>运营中枢</a>
     </header>
     <form onSubmit={e=>{e.preventDefault();void refresh()}} className="flex flex-wrap items-end gap-3 py-5">
-      {trial&&<p className="w-full text-sm text-teal-800">独立知识库 · 本地检索 · 仅生成草稿。群友回答需审核后才能使用。请在手机 QQ 手动发送。</p>}
+      {trial&&<p className="w-full text-sm text-teal-800">{stats?.trial_doubao?"豆包已启用 · 脱敏后调用 · ":stats?"本地模式 · ":""}仅生成草稿。群友回答需审核后才能使用。请在手机 QQ 手动发送。</p>}
       <label className="text-sm w-full sm:w-40">租户<input className={field} required value={tenant}
         onChange={e=>{reset();setTenant(e.target.value)}}/></label>
       <label className="text-sm w-full sm:w-72">管理密钥<input className={field} type="password" required autoComplete="off"
@@ -225,6 +225,7 @@ export default function CustomerService(){
           <button className={plain} disabled={busy} onClick={()=>review("reject")}>驳回</button></>:
           <><button className={primary} disabled={!a} onClick={()=>navigator.clipboard.writeText(a).then(()=>setMessage("已复制，请在 QQ 核对后发送"),()=>setMessage("复制失败，请手动复制"))}><Clipboard size={16}/>复制回复</button>
           <button className={plain} disabled={busy||!a.trim()} onClick={()=>refresh("drafts/"+focus.id+"/feedback",{text:a})}>记录已人工发送的回复</button></>}</div>
+        {trial&&<p className="text-sm text-teal-800">{tab===1?(focus.sources?.includes("豆包整理")?"豆包整理 · 待人工审核":"本地配对 · 待人工审核"):(focus.draft_source||"本地草稿或人工修订")}</p>}
         <details className="text-sm text-slate-600 break-all"><summary>来源编号</summary>{(focus.sources||focus.evidence||[]).join(" / ")||"暂无引用"}</details>
       </div>:<div className="m-auto p-10 text-slate-500 text-center"><Inbox className="mx-auto mb-2"/>当前队列为空</div>}
     </section>:tab===2?<section><h2>近 7 日未命中问题</h2>

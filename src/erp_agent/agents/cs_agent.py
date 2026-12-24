@@ -42,6 +42,7 @@ class CSAgentState(TypedDict, total=False):
     orders: list[dict[str, Any]]
     tools_called: list[str]
     model_failed: bool
+    draft_source: str
     reply_text: str
 
 
@@ -229,7 +230,7 @@ class CSAgent:
                     r"电话|地址|姓名|订单|单号|费用|价格|保证|寄到|拆机|刷机|http|@|\[|[0-9]", text
                 )
             ):
-                return {"reply_text": text}
+                return {"reply_text": text, "draft_source": "豆包追问" if cfg.trial_doubao else ""}
         return {"reply_text": fallback}
 
     async def _node_compose_reply(self, state: CSAgentState) -> dict[str, Any]:
@@ -271,7 +272,10 @@ class CSAgent:
                     self._tenant_id, state["external_user_id"], "chat", system, prompt
                 )
             if text and "HANDOFF" not in text and not re.search("采购价|进货价|成本价", text):
-                return {"reply_text": text}
+                return {
+                    "reply_text": text,
+                    "draft_source": "豆包 · 已审核知识" if cfg.trial_doubao else "",
+                }
             failed = True
 
         # Grounded deterministic composer (zero external API dependency for offline/tests)

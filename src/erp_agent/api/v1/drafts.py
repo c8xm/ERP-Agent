@@ -44,6 +44,7 @@ async def drafts(
             answer=t.final_reply or t.ai_draft,
             conversation=t.conversation_id,
             adapter=d.adapter,
+            draft_source=t.metadata_json.get("draft_source") if not t.final_reply else None,
             status=d.status,
             needs_human=t.metadata_json.get("needs_human", False),
             human_reason=t.metadata_json.get("human_reason"),
@@ -153,6 +154,7 @@ async def metrics(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depen
         unanswered=misses.most_common(20),
         documents=docs,
         tokens=tokens or 0,
+        trial_doubao=get_settings().trial_doubao,
         cost=cost,
         mode=get_settings().qq_reply_mode
         if get_settings().auto_reply_enabled
