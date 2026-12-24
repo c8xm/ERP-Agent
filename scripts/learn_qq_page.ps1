@@ -12,8 +12,8 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $scope = [System.Windows.Automation.TreeScope]::Descendants
 $any = [System.Windows.Automation.Condition]::TrueCondition
 
-function Get-HistoryView {
-    $state = Get-QQStructure -IncludeControls -History
+function Get-HistoryView($state = $null) {
+    if (!$state) { $state = Get-QQStructure -IncludeControls -History }
     $wanted = if ($Kind -eq 'group') { 'group' } else { 'ready' }
     if ($state.status -ne $wanted) { return }
     $layout = $state.layout
@@ -25,7 +25,9 @@ function Get-HistoryView {
     $anchor = @($label, $list.Current.ProcessId, ($layout.selected[0].GetRuntimeId() -join '.'),
         ($list.GetRuntimeId() -join '.'), ($rows[0].GetRuntimeId() -join '.'),
         ($rows[-1].GetRuntimeId() -join '.'), $rows.Count) -join '|'
-    return @{rows=$rows; anchor=$anchor; title=$label}
+    $identity = @($label, $list.Current.ProcessId, ($layout.selected[0].GetRuntimeId() -join '.'),
+        ($list.GetRuntimeId() -join '.')) -join '|'
+    return @{rows=$rows; anchor=$anchor; title=$label; identity=$identity}
 }
 
 function Get-HistoryText($node) {

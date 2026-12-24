@@ -47,7 +47,7 @@ def blocked(label: str, denied: set[str]) -> bool:
     )
 
 
-async def extract(db, page: Page):
+async def extract(db, page: Page, excluded: tuple[str, ...] = ()):
     pipeline = SelfLearningPipeline(db)
     cfg = pipeline.cfg
     tenant = cfg.default_tenant_id
@@ -66,6 +66,11 @@ async def extract(db, page: Page):
         body = clean(row.text)
         if (
             row.side == "gap"
+            or any(
+                alias.casefold() in (label + " " + row.quote + " " + row.text).casefold()
+                for alias in excluded
+            )
+            or blocked(row.quote, denied)
             or blocked(label, denied)
             or blocked(row.text, denied)
             or (group and row.side == "peer" and not label)

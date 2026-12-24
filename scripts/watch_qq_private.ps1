@@ -76,6 +76,33 @@ function Send-LocalEvent($path, $data) {
 }
 
 if ($FunctionsOnly) { return }
+. "$PSScriptRoot\learn_qq_page.ps1" -AccountNickname $AccountNickname -Kind private -FunctionsOnly
+$study = @{}
+function Update-Study {
+    $snapshot = Get-QQStructure -IncludeControls -History
+    $Kind = if ($snapshot.status -eq 'group') { 'group' } else { 'private' }
+    $page = Get-HistoryView $snapshot
+    if (!$page) {
+        $study.Clear()
+        $null = Send-LocalEvent study/pulse @{}
+        return
+    }
+    if ($study.identity -cne $page.identity) {
+        $study.Clear()
+        $study.identity = $page.identity
+        $study.view = New-Token
+    }
+    $permit = Send-LocalEvent study/pulse @{view=$study.view; kind=$Kind}
+    if (!$permit.grant) { $study.last=$null; return }
+    if ($study.last -ceq $page.anchor -and $study.grant -ceq $permit.grant) { return }
+    $rows = @(foreach ($row in $page.rows) { Read-HistoryRow $row })
+    $check = Get-HistoryView
+    if (!$check -or $check.anchor -cne $page.anchor) { return }
+    $null = Send-LocalEvent study/page @{view=$study.view;grant=$permit.grant;kind=$Kind;
+        title=$page.title;rows=$rows;confirmed=$true}
+    $study.last=$page.anchor
+    $study.grant=$permit.grant
+}
 $line = Get-Content -LiteralPath "$PSScriptRoot\..\.env" -Encoding UTF8 |
     Where-Object { $_ -match '^INTERNAL_API_KEY=' } | Select-Object -First 1
 if (!$line) { throw 'Local API not configured' }
@@ -87,6 +114,10 @@ $previous = $null
 $clock = [Diagnostics.Stopwatch]::StartNew()
 while ($true) {
     Start-Sleep -Milliseconds 900
+    if ($clock.ElapsedMilliseconds -ge $nextStudy) {
+        try { Update-Study } catch { $study.Clear() }
+        $nextStudy = $clock.ElapsedMilliseconds + 3500
+    }
     try {
         $snapshot = Get-QQStructure -IncludeControls
         $key = if ($snapshot.status -eq 'ready') { Get-ViewKey $snapshot.layout }

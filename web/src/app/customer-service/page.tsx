@@ -9,7 +9,8 @@ type Row = { id:string; question:string; answer:string; status:string; score?:nu
 type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number;
   documents:number; unanswered:[string,number][]; tokens:number; cost:number|null };
 type Version = {id:string; version:number; item:string; reviewer:string; created_at:string};
-type Watch = {state:string; view:string|null; bound:boolean; result:string|null};
+type Watch = {state:string; view:string|null; bound:boolean; result:string|null;
+  study_view:string|null;study_kind:string|null;learning:boolean;pages:number;created:number};
 const watcherStates:Record<string,string>={
   offline:"监听器离线",no_qq:"等待你启动 QQ",no_account:"等待已配置的 QQ 账号和可见主窗口",
   no_private:"请打开客户私聊，滚到消息底部并保持窗口可见",unavailable:"控件变化或连接中断，已暂停",
@@ -33,6 +34,17 @@ export default function CustomerService(){
   const [tasks,setTasks]=useState<Row[]>([]),[onlyHuman,setOnlyHuman]=useState(false);
   const [watch,setWatch]=useState<Watch>(), [owner,setOwner]=useState(""), [peer,setPeer]=useState("");
   const connected=!!stats;
+  const [target,setTarget]=useState(""),[aliases,setAliases]=useState("");
+  useEffect(()=>{setTarget("");setAliases("")},[watch?.study_view]);
+  async function study(stop:boolean){
+    setBusy(true);
+    try{
+      const next=await api("channels/uia/watch/study/"+(stop?"stop":"start"),
+        stop?{}:{view:watch?.study_view,self_id:owner,peer:target,aliases});
+      setWatch(next);setMessage(stop?"持续学习已停止":"已开始学习当前可见会话");
+    }catch{setMessage("未启用，请核对当前会话、本人号码和内部成员的群名片。")}
+    finally{setBusy(false)}
+  }
   useEffect(()=>{
     if(!connected||busy)return;
     let active=true, polling=false;
@@ -40,9 +52,10 @@ export default function CustomerService(){
       if(polling)return;
       polling=true;
       try{
-        const [rows,metrics,todo]=await Promise.all([api("drafts"),api("drafts/metrics"),api("drafts?pending_human=true")]);
+        const [rows,metrics,todo,pending]=await Promise.all([api("drafts"),api("drafts/metrics"),api("drafts?pending_human=true"),api("reviews")]);
         if(!active)return;
         setStats(metrics);setDrafts(rows);setTasks(todo);
+        setReviews(pending);
         const queue=onlyHuman?todo:rows;
         if(tab===0&&!focus&&queue.length)choose(queue[0]);
         if(tenant==="default"){
@@ -147,6 +160,18 @@ export default function CustomerService(){
         <label className="text-sm">当前客户 QQ 号<input required autoComplete="off" inputMode="numeric" pattern="[1-9][0-9]{4,11}" className={field} value={peer} onChange={e=>setPeer(e.target.value)}/></label>
         <button className={primary} disabled={busy||!peer||!owner}>确认并绑定当前私聊</button>
         <p className="text-sm text-slate-600 w-full">请核对当前窗口、本人和客户号码。QQ 不提供号码验证，请勿绑定群聊、内部账号或系统号。只处理绑定后新出现的文字。</p>
+      </form>}
+    </section>}
+    {stats&&tenant==="default"&&<section className="mb-4 rounded-xl border bg-white p-5 space-y-3">
+      <h2 className="font-semibold">QQ 持续学习 · {watch?.learning?"学习中":watch?.study_view?"等待核对":"等待可见聊天"}</h2>
+      <p className="text-sm text-slate-600">当前会话每次出现新消息或你翻页后自动提取，只进待审核。切换会话后停止。已检查 {watch?.pages||0} 页，新增 {watch?.created||0} 条。</p>
+      {watch?.learning?<button disabled={busy} className={plain} onClick={()=>study(true)}>停止持续学习</button>:watch?.study_view&&
+      <form className="flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();void study(false)}}>
+        <label className="text-sm">本人 QQ 号<input required className={field} value={owner} pattern="[1-9][0-9]{4,11}" onChange={e=>setOwner(e.target.value)}/></label>
+        <label className="text-sm">{watch.study_kind==="group"?"当前群号":"当前客户 QQ 号"}<input required className={field} value={target} pattern="[1-9][0-9]{4,11}" onChange={e=>setTarget(e.target.value)}/></label>
+        {watch.study_kind==="group"&&<label className="text-sm">排除内部成员群名片（逗号分隔）<input required className={field} value={aliases} onChange={e=>setAliases(e.target.value)}/></label>}
+        <button disabled={busy} className={primary}>确认当前会话并持续学习</button>
+        <p className="text-sm text-slate-600 w-full">请核实号码及群名片，QQNT 无法自动验证。仅选择客户会话。持续学习和私聊草稿可分别停止。</p>
       </form>}
     </section>}
     {stats&&<section aria-label="近七日咨询指标" className="grid grid-cols-2 md:grid-cols-5 gap-5 bg-slate-900 text-white rounded-xl p-6">
