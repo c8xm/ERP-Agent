@@ -1,5 +1,11 @@
 # KTR 客服工作台
 
+## M19 Windows 登录常驻
+
+在项目根目录运行 `.\.venv\Scripts\python.exe scripts/service_host.py install`。当前用户登录后由 HKCU 的 Run 项 ERPAgentDraftHost 启动隐藏进程。它只在草稿配置下启动，检查本机 API、前端和只读监听子进程，退出后自动重启。已占用的端口不会被接管。运行状态见 data/host-status.json。注销期间不运行，不能替你登录 QQ。
+
+移除自启并停止本宿主创建的服务用 `.\.venv\Scripts\python.exe scripts/service_host.py remove`。测试用 pytest tests/test_service_host.py。
+
 ## Windows 本机启动
 
 在 PowerShell 中执行以下命令。首次启动会在根目录生成仅本机使用的 .env 与随机管理密钥。已有 .env 不会覆盖。保持单进程运行。
