@@ -58,7 +58,7 @@ def product(text, guess):
 
 def parse(raw, context, messages):
     if not raw:
-        raise ValueError("No triage response")
+        raise RuntimeError("No triage response")
     data = json.loads(raw.strip().removeprefix("```json").removesuffix("```").strip())
     if not isinstance(data, list) or len(data) != len(messages):
         raise ValueError("Incomplete triage")

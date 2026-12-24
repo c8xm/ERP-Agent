@@ -476,6 +476,23 @@ class RawMessage(Base, TenantMixin, TimestampMixin):
     processed: Mapped[bool] = mapped_column(default=False)
 
 
+class GroupInsight(Base, TenantMixin, TimestampMixin):
+    """One local decision per source event, independent of raw message expiry."""
+
+    __tablename__ = "group_insights"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    conversation_key: Mapped[str] = mapped_column(String(64), index=True)
+    sender_key: Mapped[str] = mapped_column(String(64))
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    kind: Mapped[str] = mapped_column(String(12), index=True)
+    product: Mapped[str] = mapped_column(String(48))
+    category: Mapped[str] = mapped_column(String(32))
+    summary: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(32))
+    question_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    candidate_id: Mapped[str | None] = mapped_column(String(64), index=True)
+
+
 class ReplyDraft(Base, TenantMixin, TimestampMixin):
     """One durable delivery record per turn. Unknown outcomes are never retried."""
 

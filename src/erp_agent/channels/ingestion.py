@@ -92,7 +92,16 @@ async def ingest(db: AsyncSession, msg: ChannelMessage, cfg: Settings) -> str | 
     mid = token(cfg, key, msg.external_message_id)
     msg.text = redact_pii(msg.text).redacted_text
     role = "staff" if human else "customer"
-    if learn and msg.is_group and not human:
+    if learn and msg.is_group and cfg.trial_group_analysis and msg.tenant_id == "nap-trial":
+        from erp_agent.learning.trial_privacy import scrub
+
+        msg.text = scrub(msg.text)
+        role = "group_peer"
+        if sender in staff:
+            role = "group_staff"
+        elif (data.get("sender") or {}).get("role") in ("admin", "owner"):
+            role = "group_admin"
+    elif learn and msg.is_group and not human:
         from erp_agent.learning.pipeline import peer_answer
 
         if peer_answer(msg.text):

@@ -85,7 +85,7 @@ class Trial:
             msg.text = msg.text[2:].lstrip(" ：:")
         if not msg.text:
             return "ignored"
-        if msg.is_group:
+        if msg.is_group and not cfg.trial_group_analysis:
             quote, mentions = references(event)
             if (
                 scope.account not in mentions

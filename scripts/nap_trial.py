@@ -117,6 +117,7 @@ def make_app(*, doubao=False):
     if cfg.qq_reply_mode != "draft" or cfg.auto_reply_enabled:
         raise ValueError("Trial is draft-only")
     cfg.trial_doubao = doubao
+    cfg.trial_group_analysis = doubao
     if doubao:
         if (
             cfg.llm_provider != "doubao"

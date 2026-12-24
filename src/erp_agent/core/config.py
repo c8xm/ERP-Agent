@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     qq_allowed_group_ids: str = ""
     qq_learn_private: bool = False
     trial_doubao: bool = False
+    trial_group_analysis: bool = False
     learning_pair_window_seconds: int = Field(600, ge=1)
     learning_interval_seconds: int = Field(120, ge=0)
     learning_enabled: bool = True
