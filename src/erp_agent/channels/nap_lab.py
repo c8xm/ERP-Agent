@@ -6,9 +6,16 @@ from dataclasses import dataclass
 from erp_agent.adapters.channels.onebot_v11 import OneBotV11Adapter
 from erp_agent.adapters.erp.builtin.connector import BuiltInERPConnector
 from erp_agent.channels.guards import HumanTakeoverGuard
-from erp_agent.channels.ingestion import ids, ingest
+from erp_agent.channels.ingestion import ids, ingest, references
 from erp_agent.channels.orchestrator import ChannelOrchestrator
 from erp_agent.core.config import get_settings
+from erp_agent.learning.pipeline import peer_answer
+
+TOPIC = re.compile(
+    r"KTR|KTPocket|掌机|固件|升级|更新|屏幕|摇杆|按键|手柄|蓝牙|刷机|系统|版本|黑屏|"
+    r"开机|死机|充电|电池|保修|售后|质保|维修|外壳|散热|续航|故障|配件|发货时效|材质|颜色",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -78,6 +85,15 @@ class Trial:
             msg.text = msg.text[2:].lstrip(" ：:")
         if not msg.text:
             return "ignored"
+        if msg.is_group:
+            quote, mentions = references(event)
+            if (
+                scope.account not in mentions
+                and not TOPIC.search(msg.text)
+                and not ((quote or mentions) and peer_answer(msg.text))
+                and sender not in ids(cfg.qq_staff_ids) | ids(cfg.qq_self_ids)
+            ):
+                return "off_topic"
         msg.media_urls = []
         msg.conversation_id = f"lab-{scope.account}-" + msg.conversation_id
         # The local grant applies to this event only. Never change global QQ settings.

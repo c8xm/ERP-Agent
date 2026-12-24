@@ -28,12 +28,19 @@ async def test_scope(session_factory, db_session, monkeypatch):
     cfg = get_settings()
     monkeypatch.setattr(cfg, "qq_internal_ids", "400004")
     lab = Trial(Scope("100001", "allowlist", groups="600006"), session_factory)
-    assert await lab.accept(event(1, "abc", user_id=400004)) == "excluded"
+    assert await lab.accept(event(1, "掌机", user_id=400004)) == "excluded"
     assert await lab.accept(event(2, "abc", self_id=300003)) == "ignored"
     assert await lab.accept(event(3, "abc", message_type="private")) == "outside_scope"
     assert await lab.accept(event(4, "abc", user_id=100001)) == "ignored"
     assert await lab.accept(event(5, "abc", group_id=700007)) == "outside_scope"
     assert not await db_session.scalar(select(RawMessage))
+    auto = Trial(Scope("100001", "all"), session_factory)
+    assert await auto.accept(event(10, "今晚吃什么？")) == "off_topic"
+    assert await auto.accept(event(11, "掌机摇杆如何校准？")) == "collected"
+    assert (
+        await auto.accept(event(12, "掌机怎么升级？", message_type="private", sub_type="group"))
+        == "ignored"
+    )
     monkeypatch.setattr(cfg, "qq_reply_mode", "auto")
     with pytest.raises(ValueError):
         Trial(Scope("100001"), session_factory)

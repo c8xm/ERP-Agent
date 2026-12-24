@@ -26,6 +26,8 @@ const field="rounded-lg border border-slate-300 p-3 outline-teal-700 w-full text
 
 export default function CustomerService(){
   const [key,setKey]=useState(""), [tenant,setTenant]=useState("default");
+  const trial=tenant==="nap-trial";
+  useEffect(()=>{if(new URLSearchParams(window.location.search).get("trial")==="1")setTenant("nap-trial")},[]);
   const [stats,setStats]=useState<Stats>(),[drafts,setDrafts]=useState<Row[]>([]);
   const [reviews,setReviews]=useState<Row[]>([]),[versions,setVersions]=useState<Version[]>([]);
   const [tab,setTab]=useState(0), [focus,setFocus]=useState<Row>();
@@ -87,7 +89,7 @@ export default function CustomerService(){
     setFocus(row);setQ(row?.question||"");setA(row?.answer||"");
   }
   async function api(path:string,body?:object){
-    const response=await fetch("http://127.0.0.1:8000/api/v1/"+path,{
+    const response=await fetch("http://127.0.0.1:"+(trial?"18080":"8000")+"/api/v1/"+path,{
       headers:{"X-Internal-API-Key":key,"X-Tenant-ID":tenant,"Content-Type":"application/json"},
       cache:"no-store",method:body?"POST":"GET",body:body?JSON.stringify(body):undefined
     });
@@ -132,11 +134,12 @@ export default function CustomerService(){
   return <main className="mx-auto max-w-7xl px-4 md:px-8 pb-12">
     <header className="flex flex-wrap items-center justify-between gap-4 py-6 border-b border-slate-200">
       <div className="flex items-center gap-3"><span className="bg-teal-800 p-3 rounded-xl text-white"><Headphones/></span>
-        <div><h1 className="font-semibold text-xl">KTR 客服工作台</h1>
+        <div><h1 className="font-semibold text-xl">KTR 客服工作台{trial?" · 小号本地试跑":""}</h1>
           <div className="text-sm text-teal-800">{stats?modes[stats.mode]:"等待连接"}</div></div></div>
       <a href="/" className={plain}><ArrowLeft size={16}/>运营中枢</a>
     </header>
     <form onSubmit={e=>{e.preventDefault();void refresh()}} className="flex flex-wrap items-end gap-3 py-5">
+      {trial&&<p className="w-full text-sm text-teal-800">独立知识库 · 本地检索 · 仅生成草稿。群友回答需审核后才能使用。请在手机 QQ 手动发送。</p>}
       <label className="text-sm w-full sm:w-40">租户<input className={field} required value={tenant}
         onChange={e=>{reset();setTenant(e.target.value)}}/></label>
       <label className="text-sm w-full sm:w-72">管理密钥<input className={field} type="password" required autoComplete="off"
