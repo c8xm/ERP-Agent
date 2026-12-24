@@ -2,6 +2,15 @@ import httpx
 from scripts import nap_trial
 
 
+def test_template_has_no_action_servers(tmp_path, monkeypatch):
+    template = nap_trial.LAB.parents[1] / "docs/nap-trial/napuketto.toml.example"
+    body = template.read_text(encoding="utf-8-sig").replace("TEST_ACCOUNT", "100001")
+    monkeypatch.setattr(nap_trial, "LAB", tmp_path)
+    (tmp_path / "napuketto.toml").write_text(body, encoding="utf-8")
+    (tmp_path / "scope.toml").write_text('mode="test"', encoding="utf-8")
+    assert nap_trial.configuration().account == "100001"
+
+
 async def test_local_trial_has_no_egress_or_channels(monkeypatch, tmp_path):
     cfg = nap_trial.get_settings().model_copy()
     monkeypatch.setattr(nap_trial, "get_settings", lambda: cfg)

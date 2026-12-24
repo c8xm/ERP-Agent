@@ -9,11 +9,11 @@ if (process.argv[2] === 'read') {
 } else {
   let reader
   net.createServer(c => {
-    if (reader) return c.destroy()
+    if (reader) reader.destroy()
     reader = c
     c.write('{"connected":true}\n')
     c.on('error', () => c.destroy())
-    c.on('close', () => { reader = undefined })
+    c.on('close', () => { if (reader === c) reader = undefined })
   }).listen(socket)
   http.createServer(async (req, res) => {
     if (req.method !== 'POST' || req.url !== '/event') return res.writeHead(404).end()

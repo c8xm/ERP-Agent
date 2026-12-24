@@ -1,0 +1,32 @@
+name: napuketto-test
+services:
+  counter:
+    image: ghcr.io/napukettodev/napuketto@sha256:c8295a96af416a96194f1c0fd124be38878fd9298eadced031bd63f986f44e02
+    entrypoint: ["node", "/relay.cjs"]
+    healthcheck:
+      disable: true
+    volumes:
+      - ../../scripts/nap_relay.cjs:/relay.cjs:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=4m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+  nap:
+    image: ghcr.io/napukettodev/napuketto@sha256:c8295a96af416a96194f1c0fd124be38878fd9298eadced031bd63f986f44e02
+    init: true
+    network_mode: service:counter
+    restart: "no"
+    stop_grace_period: 30s
+    environment:
+      NAPUKETTO_QR_ONLY: "1"
+      NAPUKETTO_LOG_LEVEL: warn
+    volumes:
+      - ./napuketto.toml:/app/napuketto.toml:ro
+      - ./state/qq-files:/app/.napuketto/qq-files
+      - ./state/TEST_ACCOUNT/cache/qr:/app/.napuketto/TEST_ACCOUNT/cache/qr
+    tmpfs:
+      - /app/.napuketto:size=512m,mode=1777
+    logging:
+      driver: none

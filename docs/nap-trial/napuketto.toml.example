@@ -1,0 +1,15 @@
+autoRestart = false
+nativeMediaPatch = false
+[[accounts]]
+qq = "TEST_ACCOUNT"
+enabled = true
+[accounts.onebot11]
+reportSelfMessage = false
+messagePostFormat = "array"
+httpServers = []
+wsServers = []
+wsReverseUrls = []
+[[accounts.onebot11.httpPostUrls]]
+enabled = true
+url = "http://127.0.0.1:18375/event"
+timeoutMs = 5000
