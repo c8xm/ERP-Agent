@@ -36,11 +36,24 @@ async def test_paginate_and_no_draft(db_session):
         ]
 
     rows, total = await collect(query, scope, cfg, "group", "600006", 3)
-    assert total == len(rows) == 101 and calls == ["0", "2"]
+    assert total == len(rows) == 101 and calls == ["0", "2", "1"]
     assert await save_group(db_session, rows) == 101
     assert await save_group(db_session, rows) == 0
     assert not await db_session.scalar(select(ReplyDraft))
     assert not await db_session.scalar(select(KnowledgeDocument))
+
+
+async def test_nested_sender_and_short_pages():
+    async def query(action, peer, cursor):
+        if cursor == "1":
+            return []
+        msg = event(2 if cursor == "0" else 1, "掌机如何更新系统固件？")
+        msg["sender"] = {"user_id": msg.pop("user_id")}
+        del msg["message_seq"]
+        return [msg]
+
+    rows, count = await collect(query, scope, get_settings(), "group", "600006", 4)
+    assert len(rows) == count == 2
 
 
 async def test_private(db_session, monkeypatch):

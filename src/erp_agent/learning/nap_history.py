@@ -40,8 +40,10 @@ def decode(scope, cfg, kind, peer, e):
         return None
     if kind == "group" and str(e.get("group_id")) != peer:
         return None
-    sender = str(e.get("user_id") or "")
     profile = e.get("sender") or {}
+    sender = str(profile.get("user_id") or e.get("user_id") or "")
+    if e.get("user_id") and str(e["user_id"]) != sender:
+        return None
     if (
         not re.fullmatch(r"[1-9]\d{4,11}", sender)
         or sender in ids(cfg.qq_internal_ids) | ids(cfg.qq_system_ids)
@@ -105,7 +107,7 @@ async def collect(query, scope, cfg, kind, peer, pages):
                 result.append(row)
         oldest = min(batch, key=lambda e: (int(e["time"]), int(e.get("message_seq") or 0)))
         anchor = str(oldest.get("message_seq") or oldest["message_id"])
-        if len(batch) < 100 or anchor in (cursor, "0"):
+        if anchor in (cursor, "0"):
             break
         cursor = anchor
     return sorted(result, key=lambda r: r.sent_at), len(seen)

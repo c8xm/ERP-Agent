@@ -22,7 +22,7 @@ function parameters(action,peer,cursor) {
   if (!action.endsWith('_history')) return {}
   if (!/^[1-9]\d{4,11}$/.test(peer) || !/^-?\d{1,21}$/.test(cursor)) throw Error('invalid')
   return {[action==='get_group_msg_history'?'group_id':'user_id']:Number(peer),
-    count:100,message_seq:String(cursor)}
+    count:100,...(String(cursor)==='0'?{}:{message_seq:String(cursor)})}
 }
 async function read() {
   const config = fs.readFileSync(path,'utf8')
@@ -36,6 +36,8 @@ async function read() {
     })
     if(!res.ok) throw Error('http_'+res.status)
     const reply = await res.json()
+    if(action.endsWith('_history') && reply.retcode===102 &&
+       /^消息 -?\d+ 不存在$/.test(reply.message)) return {messages:[]}
     if(reply.retcode!==0 || reply.status!=='ok') throw Error('api_'+Number(reply.retcode))
     return reply.data
   }
@@ -56,7 +58,7 @@ async function read() {
             const message=Array.isArray(r.message)?r.message.filter(s=>['text','reply','at'].includes(s.type))
               .map(s=>({type:s.type,data:{text:s.data?.text,id:s.data?.id,qq:s.data?.qq}})):[]
             return {user_id,group_id,message_id,message_seq,time,message_type,message,
-              sender:{bot:r.sender?.bot,role:r.sender?.role}}
+              sender:{user_id:r.sender?.user_id,bot:r.sender?.bot,role:r.sender?.role}}
           })
         }
       }
