@@ -140,7 +140,7 @@ def make_app(*, doubao=False):
     cfg.learning_raw_retention_days = 1
     from fastapi.responses import JSONResponse
 
-    from erp_agent.api.v1 import drafts, reviews
+    from erp_agent.api.v1 import drafts, group_report, reviews
     from erp_agent.core.exceptions import ERPAgentError
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -155,7 +155,7 @@ def make_app(*, doubao=False):
         allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
-    for router in (drafts.router, reviews.router):
+    for router in (drafts.router, reviews.router, group_report.router):
         app.include_router(router, prefix="/api/v1")
     return app
 

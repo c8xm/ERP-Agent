@@ -56,6 +56,22 @@ def product(text, guess):
     return name + (" " + version[0] if version else "")
 
 
+def grounded(kind, text, summary):
+    """A fragment must not turn into a fabricated SKU, variant or order inquiry."""
+    if kind not in ("Q", "A"):
+        return kind, ""
+    if re.fullmatch(r"(?i)\s*(?:还有|有没有|有|求购)?\s*KT[- ]?R[13]?\s*[呢吗么嘛?？。!！]*", text):
+        return "X", ""
+    summary = safe_line(summary)[:240] or text[:240]
+    original = product(text, "未知")
+    inferred = product(summary, "未知")
+    if inferred != "未知" and original != inferred:
+        summary = text[:240]
+    if original != "未知" and inferred == "未知":
+        summary = text[:240]
+    return kind, summary
+
+
 def parse(raw, context, messages):
     if not raw:
         raise RuntimeError("No triage response")
@@ -76,7 +92,7 @@ def parse(raw, context, messages):
             raise ValueError("Invalid triage label")
         if re.search(r"听说|传闻|据说|我猜|好像|可能吧|没试过|不确定", text) and kind != "Q":
             kind = "R"
-        summary = (safe_line(summary)[:240] or text[:240]) if kind in ("Q", "A") else ""
+        kind, summary = grounded(kind, text, summary)
         if kind != "A" or not 1 <= target <= len(context) + i:
             target = 0
         results.append(Tag(kind, product(text, guess), category, summary, target))

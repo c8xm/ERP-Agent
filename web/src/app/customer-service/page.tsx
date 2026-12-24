@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import GroupReport from "./GroupReport";
 import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from "lucide-react";
 
 type Row = { id:string; question:string; answer:string; status:string; score?:number; draft_source?:string;
@@ -181,6 +182,7 @@ export default function CustomerService(){
       {[["近 7 日咨询",stats.total],["自动回复率",stats.auto],["转人工率",stats.handoff],["被纠正率",stats.corrected],["有效知识",stats.documents]].map(([title,value],i)=>
         <div key={title}><div className="text-sm text-slate-300">{title}</div><strong className="text-2xl font-medium">{i>0&&i<4?(Number(value)*100).toFixed(1)+"%":value}</strong></div>)}
     </section>}
+    {trial&&stats&&<GroupReport secret={key} onReview={()=>{setOnlyHuman(false);setTab(1);choose(reviews[0])}}/>}
     <nav className="flex flex-wrap gap-2 my-4" aria-label="客服队列">
       <button aria-pressed={onlyHuman} className={onlyHuman?primary:plain}
         onClick={()=>{setTab(0);setOnlyHuman(true);choose(tasks[0])}}>人工待办 {tasks.length}{tasks.length===200?"+":""}</button>
@@ -206,7 +208,7 @@ export default function CustomerService(){
       <p className="text-slate-600 mt-2 text-sm">使用本机 .env 中的 INTERNAL_API_KEY，密钥只在本页内存中使用。</p></div>:
     tab<2?<section className="grid md:grid-cols-[320px_1fr] bg-white rounded-xl border overflow-hidden min-h-96">
       <aside className="md:border-r max-h-72 md:max-h-[65vh] overflow-auto">
-        {tab===1&&<button disabled={busy} className={plain+" m-3"} onClick={()=>refresh("learning/run")}>提取候选问答</button>}
+        {tab===1&&!trial&&<button disabled={busy} className={plain+" m-3"} onClick={()=>refresh("learning/run")}>提取候选问答</button>}
         {list.map(row=><button key={row.id} onClick={()=>choose(row)} className={"block w-full text-left p-4 border-b hover:bg-slate-50 "+(focus?.id===row.id?"bg-teal-50 border-l-4 border-l-teal-700":"")}>
           <span className="text-xs text-teal-800">{names[row.status]||row.status} · {row.adapter||row.sources?.find(s=>s.startsWith("历史")||s==="群友回答")||"人工证据"}</span>
           {row.needs_human&&<span className="block truncate mt-1 text-sm text-amber-900">{row.qq_label||"待核实名称"} · {row.qq_number||"号码未提供"}</span>}
