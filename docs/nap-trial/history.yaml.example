@@ -1,0 +1,9 @@
+services:
+  nap:
+    volumes:
+      - ../../scripts/nap_history.cjs:/history.cjs:ro
+    tmpfs:
+      - /run/nap-study:size=1m,mode=0755
+    environment:
+      NAPUKETTO_CONFIG: /run/nap-study/napuketto.toml
+    entrypoint: ["/bin/sh", "-ec", "node /history.cjs init && exec /usr/local/bin/docker-entrypoint.sh napuketto"]
