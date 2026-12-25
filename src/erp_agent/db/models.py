@@ -476,6 +476,16 @@ class RawMessage(Base, TenantMixin, TimestampMixin):
     processed: Mapped[bool] = mapped_column(default=False)
 
 
+class TrialMessageRef(Base):
+    """Trial-only lookup for recycled OneBot IDs. Retain no QQ identifiers."""
+
+    __tablename__ = "trial_message_refs"
+    id: Mapped[str] = mapped_column(
+        ForeignKey("raw_messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    original: Mapped[str] = mapped_column(String(64), index=True)
+
+
 class ThreadCheck(Base, TenantMixin, TimestampMixin):
     """Progress only. A completed window must not be billed again on restart."""
 

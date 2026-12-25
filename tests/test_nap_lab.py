@@ -24,6 +24,58 @@ def event(mid, text, **kw):
     )
 
 
+async def test_recycled_id(session_factory, db_session, monkeypatch):
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "default_tenant_id", "nap-trial")
+    monkeypatch.setattr(cfg, "trial_group_analysis", True)
+    lab = Trial(Scope("100001", "all"), session_factory)
+    first = event(3, "第一条", time=1700000000)
+    second = event(3, "第一条", time=1700000010)
+    third = event(3, "第二条", time=1700000010)
+    fourth = event(3, "第二条", time=1700000011, user_id=300003)
+    for item in [first, second, third, fourth]:
+        assert await lab.accept(item) == "collected"
+    lab = Trial(lab.scope, session_factory)
+    for item in [second, first, fourth, third]:
+        assert await lab.accept(item) == "duplicate"
+    answer = event(4, "引用最新", time=1700000012)
+    answer["message"].insert(0, dict(type="reply", data=dict(id=3)))
+    assert await lab.accept(answer) == "collected"
+    rows = (await db_session.scalars(select(RawMessage).order_by(RawMessage.sent_at))).all()
+    assert len(rows) == 5 and rows[-1].quote_key == rows[-2].id
+    assert not await db_session.scalar(select(ReplyDraft))
+
+
+def test_reconcile(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from scripts.recover_group import reconcile
+
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "qq_internal_ids", "400004")
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    args = (Scope("100001", "all"), cfg, start, start + timedelta(minutes=1))
+    line = "[2026-01-01T00:00:01.000Z] 接收 <- 群聊 [群600006] [用户200002]： "
+    lines = [
+        line + "[image]",
+        line + "掌机 13800138000",
+        line + "掌机 13800138000",
+        line.replace("200002", "400004") + "内部",
+        line.replace("群聊", "私聊") + "私聊",
+    ]
+    counts, rows = reconcile(lines, [], *args)
+    assert (
+        counts["eligible"]
+        == counts["possible_replay"]
+        == counts["no_text"]
+        == counts["excluded"]
+        == 1
+    )
+    assert "13800138000" not in rows[0].body
+    rows[0].created_at = start
+    assert reconcile(lines, rows, *args)[1] == []
+
+
 async def test_scope(session_factory, db_session, monkeypatch):
     cfg = get_settings()
     monkeypatch.setattr(cfg, "qq_internal_ids", "400004")

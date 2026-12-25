@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from erp_agent.core.config import Settings
 from erp_agent.db.base import utcnow
-from erp_agent.db.models import ConversationTurn, RawMessage, ReplyDraft
+from erp_agent.db.models import ConversationTurn, RawMessage, ReplyDraft, TrialMessageRef
 from erp_agent.learning.pii_redactor import redact_pii
 from erp_agent.ports.channel import ChannelMessage
 
@@ -108,6 +108,35 @@ async def ingest(db: AsyncSession, msg: ChannelMessage, cfg: Settings) -> str | 
             role = "peer_answer"
     sent = datetime.fromtimestamp(data["time"], UTC) if data.get("time") else now
     await db.execute(delete(RawMessage).where(RawMessage.expires_at <= now))
+    quote_key = token(cfg, key, quote) if quote else None
+    collision = None
+    if msg.tenant_id == "nap-trial" and msg.adapter_name == "onebot_v11" and learn:
+        # Napuketto can recycle short IDs after reconnect. Keep legacy IDs
+        # addressable and resolve quotes against the most recent preceding use.
+        if quote_key:
+            resolved = await db.scalar(
+                select(RawMessage.id)
+                .outerjoin(TrialMessageRef, TrialMessageRef.id == RawMessage.id)
+                .where(
+                    RawMessage.conversation_key == key,
+                    RawMessage.sent_at <= sent,
+                    (RawMessage.id == quote_key) | (TrialMessageRef.original == quote_key),
+                )
+                .order_by(RawMessage.sent_at.desc(), RawMessage.created_at.desc())
+                .limit(1)
+            )
+            quote_key = resolved or quote_key
+        old = await db.get(RawMessage, mid)
+        who = token(cfg, key, sender)
+        if old:
+            same_time = not data.get("time") or old.sent_at.replace(tzinfo=UTC) == sent
+            if same_time and old.sender_key == who and old.body == msg.text:
+                return "duplicate"
+        alternate = token(cfg, mid, "v2", who, str(data.get("time") or ""), msg.text)
+        if await db.get(RawMessage, alternate):
+            return "duplicate"
+        if old:
+            collision, mid = mid, alternate
     db.add(
         RawMessage(
             id=mid,
@@ -117,13 +146,16 @@ async def ingest(db: AsyncSession, msg: ChannelMessage, cfg: Settings) -> str | 
             role=role,
             body=msg.text if learn else "",
             processed=not learn,
-            quote_key=token(cfg, key, quote) if quote else None,
+            quote_key=quote_key,
             mentions=[token(cfg, key, v) for v in mentions],
             sent_at=sent,
             expires_at=now + timedelta(days=cfg.learning_raw_retention_days),
         )
     )
     try:
+        if collision:
+            await db.flush()
+            db.add(TrialMessageRef(id=mid, original=collision))
         await db.commit()
     except IntegrityError:
         await db.rollback()
