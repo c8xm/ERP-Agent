@@ -14,6 +14,8 @@ from erp_agent.learning.thread_review import clean, fingerprint
 
 
 def verify(rows, selection):
+    from erp_agent.learning.product_focus import eligible_pair
+
     q, answers, title, reply, product, category = selection
     if (
         not isinstance(answers, list)
@@ -61,6 +63,9 @@ def verify(rows, selection):
         sources.append(r.id)
         original.append(clean(r.body))
         trust.append(TRUST[r.role])
+
+    if not eligible_pair(original[0], " ".join(original[1:])) or not eligible_pair(title, reply):
+        raise ValueError("Unrelated or speculative")
 
     def numbers(s):
         return set(re.findall(r"\d+(?:\.\d+)?", s))

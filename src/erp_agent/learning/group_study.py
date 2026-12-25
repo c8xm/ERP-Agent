@@ -71,6 +71,10 @@ def match(row, tag, earlier, window):
 
 
 async def link(db, row, item, q, answer):
+    from erp_agent.learning.product_focus import eligible_pair
+
+    if not eligible_pair(q.summary, answer):
+        return
     # Use the actual sanitized evidence, never publish model inventions.
     if not reusable(q.summary, answer):
         return

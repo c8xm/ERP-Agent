@@ -47,3 +47,11 @@ docker.exe --context desktop-linux compose -f data/nap-lab/compose.yaml up -d --
 用两个不同群成员提问和引用回答掌机固件问题，检查未 @ 时只产生候选。审核通过后让好友私聊同一问题，检查草稿证据和人工待办。不要把合成知识发布到正式库。运行 `uv run pytest tests/test_nap_lab.py tests/test_trial_service.py` 验证。
 
 停止接收使用 `docker.exe --context desktop-linux compose -f data/nap-lab/compose.yaml down`。退出工作台服务前核对 trial-status.json 的 PID 和进程命令行，仅停止对应的 nap_trial.py。旧测试产生的持久日志不会随本次容器退出清理。
+
+## M34 产品问题与人工补答
+
+在项目根目录运行 `uv run python scripts/nap_trial.py --doubao` 后，试跑服务每分钟检查一批未复核消息。按会话分批脱敏，群消息先完成分类，私聊仅处理客户提问。原始消息过期后无法重新分析。产品清单保留提取后的问题、来源类型和处理进度。模型超限时保留未完成批次。服务停止时可单独运行 `uv run python scripts/review_products.py` 续跑，避免两个任务同时处理同一批次。
+
+在「待补充知识清单」优先核对明确机型的问题。标记为「已有回答待核实」的条目可先在「知识审核」检查已有候选。相同问句忽略大小写、空格及标点后合并。点击「补充回答」可修改问题、注明适用机型并补答。「提交待审核」只建立候选。驳回后问题回到清单，批准后才写入知识库。历史候选保留原审核状态。此流程不发送 QQ 消息。
+
+运行 `uv run pytest tests/test_product_focus.py tests/test_trial_service.py` 和 `npm.cmd --prefix web run typecheck` 验证。

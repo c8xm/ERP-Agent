@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import GroupReport from "./GroupReport";
+import ProductGaps from "./ProductGaps";
 import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from "lucide-react";
 
 type Row = { id:string; question:string; answer:string; status:string; score?:number; draft_source?:string;
@@ -182,6 +183,12 @@ export default function CustomerService(){
       {[["近 7 日咨询",stats.total],["自动回复率",stats.auto],["转人工率",stats.handoff],["被纠正率",stats.corrected],["有效知识",stats.documents]].map(([title,value],i)=>
         <div key={title}><div className="text-sm text-slate-300">{title}</div><strong className="text-2xl font-medium">{i>0&&i<4?(Number(value)*100).toFixed(1)+"%":value}</strong></div>)}
     </section>}
+    {trial&&stats&&<ProductGaps secret={key} onReview={async id=>{
+      try{
+        const pending:Row[]=await api("reviews");
+        setReviews(pending);setOnlyHuman(false);setTab(1);choose(pending.find(row=>row.id===id));
+      }catch{setMessage("无法刷新审核队列，请重新同步")}
+    }}/>}
     {trial&&stats&&<GroupReport secret={key} onReview={()=>{setOnlyHuman(false);setTab(1);choose(reviews[0])}}/>}
     <nav className="flex flex-wrap gap-2 my-4" aria-label="客服队列">
       <button aria-pressed={onlyHuman} className={onlyHuman?primary:plain}
@@ -227,7 +234,7 @@ export default function CustomerService(){
           <button className={plain} disabled={busy} onClick={()=>review("reject")}>驳回</button></>:
           <><button className={primary} disabled={!a} onClick={()=>navigator.clipboard.writeText(a).then(()=>setMessage("已复制，请在 QQ 核对后发送"),()=>setMessage("复制失败，请手动复制"))}><Clipboard size={16}/>复制回复</button>
           <button className={plain} disabled={busy||!a.trim()} onClick={()=>refresh("drafts/"+focus.id+"/feedback",{text:a})}>记录已人工发送的回复</button></>}</div>
-        {trial&&<p className="text-sm text-teal-800">{tab===1?(focus.sources?.includes("豆包整理")?"豆包整理 · 待人工审核":"本地配对 · 待人工审核"):(focus.draft_source||"本地草稿或人工修订")}</p>}
+        {trial&&<p className="text-sm text-teal-800">{tab===1?(focus.sources?.includes("人工补充")?"人工补充 · 待审核":focus.sources?.includes("豆包整理")?"豆包整理 · 待人工审核":"本地配对 · 待人工审核"):(focus.draft_source||"本地草稿或人工修订")}</p>}
         <details className="text-sm text-slate-600 break-all"><summary>来源编号</summary>{(focus.sources||focus.evidence||[]).join(" / ")||"暂无引用"}</details>
       </div>:<div className="m-auto p-10 text-slate-500 text-center"><Inbox className="mx-auto mb-2"/>当前队列为空</div>}
     </section>:tab===2?<section><h2>近 7 日未命中问题</h2>

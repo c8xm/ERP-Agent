@@ -486,6 +486,17 @@ class TrialMessageRef(Base):
     original: Mapped[str] = mapped_column(String(64), index=True)
 
 
+class ProductCheck(Base, TenantMixin, TimestampMixin):
+    """Trial product review progress. Only keep sanitized questions past raw expiry."""
+
+    __tablename__ = "product_checks"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    question: Mapped[str] = mapped_column(String(255), default="")
+    product: Mapped[str] = mapped_column(String(50), default="")
+    origin: Mapped[str] = mapped_column(String(12))
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class ThreadCheck(Base, TenantMixin, TimestampMixin):
     """Progress only. A completed window must not be billed again on restart."""
 

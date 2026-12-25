@@ -106,6 +106,7 @@ async def listen():
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
+    from erp_agent.learning.product_focus import monitor
     from erp_agent.learning.thread_worker import run_reviews
 
     async with get_engine().begin() as conn:
@@ -113,6 +114,7 @@ async def lifespan(app):
     tasks = [asyncio.create_task(listen()), asyncio.create_task(run_worker(get_settings()))]
     if get_settings().trial_group_analysis:
         tasks.append(asyncio.create_task(run_reviews(get_settings())))
+        tasks.append(asyncio.create_task(monitor(get_settings())))
     try:
         yield
     finally:
@@ -151,7 +153,7 @@ def make_app(*, doubao=False):
     cfg.learning_raw_retention_days = 1
     from fastapi.responses import JSONResponse
 
-    from erp_agent.api.v1 import drafts, group_report, reviews
+    from erp_agent.api.v1 import drafts, group_report, product_gaps, reviews
     from erp_agent.core.exceptions import ERPAgentError
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -166,7 +168,7 @@ def make_app(*, doubao=False):
         allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
-    for router in (drafts.router, reviews.router, group_report.router):
+    for router in (drafts.router, reviews.router, group_report.router, product_gaps.router):
         app.include_router(router, prefix="/api/v1")
     return app
 
