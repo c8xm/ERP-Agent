@@ -486,6 +486,30 @@ class TrialMessageRef(Base):
     original: Mapped[str] = mapped_column(String(64), index=True)
 
 
+class GapProgress(Base, TenantMixin):
+    """Anonymized thread binding and durable, per-question review cursor."""
+
+    __tablename__ = "gap_progress"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    conversation_key: Mapped[str] = mapped_column(String(64), index=True)
+    sender_key: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(24))
+    cursor_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    cursor_id: Mapped[str] = mapped_column(String(64), default="")
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class GapEdit(Base, TenantMixin, TimestampMixin):
+    """Operator-owned fields. The learning worker never writes this table."""
+
+    __tablename__ = "gap_edits"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    question: Mapped[str] = mapped_column(String(255))
+    model_name: Mapped[str] = mapped_column(String(50))
+    answer: Mapped[str] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(default=1)
+
+
 class GapContext(Base, TenantMixin, TimestampMixin):
     """Local only. Never retrieved as approved knowledge or a QQ reply."""
 

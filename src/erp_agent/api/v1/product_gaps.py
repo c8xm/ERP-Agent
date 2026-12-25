@@ -6,12 +6,12 @@ from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from erp_agent.api.deps import get_tenant_id, require_internal_auth
-from erp_agent.db.models import Candidate, GapContext, ProductCheck
+from erp_agent.db.models import Candidate, GapContext, GapEdit, ProductCheck
 from erp_agent.db.session import get_db_session
 from erp_agent.learning.group_triage import TENANT
 from erp_agent.learning.pipeline import reusable
@@ -25,6 +25,14 @@ MANUAL = "人工补充"
 class Supplement(BaseModel):
     question: str = Field(min_length=1, max_length=255)
     answer: str = Field(min_length=1, max_length=600)
+    revision: int = Field(0, ge=0)
+
+
+class Edit(BaseModel):
+    question: str = Field(min_length=1, max_length=255)
+    model: str = Field("", max_length=50)
+    answer: str = Field("", max_length=600)
+    revision: int = Field(0, ge=0)
 
 
 def normalize(text):
@@ -49,9 +57,12 @@ async def gaps(db, tenant):
     previews = {
         x.id: x for x in await db.scalars(select(GapContext).where(GapContext.tenant_id == TENANT))
     }
+    edits = {x.id: x for x in await db.scalars(select(GapEdit).where(GapEdit.tenant_id == TENANT))}
     result = []
     for rows in groups.values():
-        row = rows[0]
+        # A later occurrence must not detach a saved edit or an existing preview.
+        row = min(rows, key=lambda x: (x.id not in edits, x.id not in previews, x.created_at, x.id))
+        edit = edits.get(row.id)
         related = {c.id: c for r in rows for c in links[r.id]}
         if any(
             c.status == "approved" or (c.status == "pending" and MANUAL in c.sources)
@@ -61,7 +72,15 @@ async def gaps(db, tenant):
         draft = previews.get(row.id)
         result.append(
             dict(
+                revision=edit.revision if edit else 0,
                 context=dict(
+                    model=edit.model_name,
+                    answer=edit.answer,
+                    note="已保存人工修改，后台不会改写。",
+                    evidence=[],
+                )
+                if edit
+                else dict(
                     model=draft.model_name,
                     answer=draft.answer,
                     note=draft.note,
@@ -70,7 +89,7 @@ async def gaps(db, tenant):
                 if draft
                 else None,
                 id=row.id,
-                question=row.question,
+                question=edit.question if edit else row.question,
                 product=row.product,
                 origin=row.origin,
                 count=len(rows),
@@ -85,6 +104,45 @@ async def listing(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depen
     return await gaps(db, tenant)
 
 
+@router.post("/{key}/edit")
+async def save_edit(
+    key: str,
+    body: Edit,
+    tenant: str = Depends(get_tenant_id),
+    db: AsyncSession = Depends(get_db_session),
+):
+    item = next((x for x in await gaps(db, tenant) if x["id"] == key), None)
+    if not item or item["revision"] != body.revision:
+        raise HTTPException(409, "Refresh list")
+    values = dict(
+        question=clean(body.question), model_name=clean(body.model), answer=clean(body.answer)
+    )
+    if (
+        not values["question"]
+        or (body.answer.strip() and not values["answer"])
+        or (body.model.strip() and not values["model_name"])
+    ):
+        raise HTTPException(422, "Invalid draft")
+    if body.revision:
+        changed = await db.execute(
+            update(GapEdit)
+            .where(
+                GapEdit.id == key, GapEdit.tenant_id == tenant, GapEdit.revision == body.revision
+            )
+            .values(**values, revision=body.revision + 1)
+        )
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Draft changed")
+    else:
+        db.add(GapEdit(id=key, tenant_id=tenant, **values))
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(409, "Draft changed") from exc
+    return {"revision": body.revision + 1}
+
+
 @router.post("/{key}")
 async def submit(
     key: str,
@@ -93,7 +151,7 @@ async def submit(
     db: AsyncSession = Depends(get_db_session),
 ):
     item = next((x for x in await gaps(db, tenant) if x["id"] == key), None)
-    if not item:
+    if not item or item["revision"] != body.revision:
         raise HTTPException(409, "Refresh list")
     q, a = clean(body.question), clean(body.answer)
     if (

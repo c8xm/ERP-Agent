@@ -63,3 +63,11 @@ docker.exe --context desktop-linux compose -f data/nap-lab/compose.yaml up -d --
 在项目根目录执行 `uv run python scripts/review_gap_context.py`，只对仍有原始记录的开放问题调用豆包。每条只使用同会话前 12 分钟及后 15 分钟内通过过滤的上下文，最多取前 18 条、后 35 条。脚本按上下文摘要复用本地预览，文件位于已忽略的 `data/nap-lab/gap-context/`。
 
 操作员逐条核对来源后，可在该目录创建 `checked.json`，用问题 ID 作键，值为相应预览对象并补充 `note`。保留 digest，核对 product、model_lines、answer 和 answer_lines。缺证据的字段填空字符串并清空对应行号数组。执行 `uv run python scripts/review_gap_context.py --apply-checked` 只导入未创建过的内部草稿。原始上下文变化时需重新复核。运行 `uv run pytest tests/test_gap_context.py` 验证。
+
+## M36 自动补充与人工锁定
+
+运行 `uv run python scripts/nap_trial.py --doubao` 即启用后台复核，无需同时运行离线脚本。每轮结束约 30 秒后检查下一批。新问题须先完成产品筛选。首次处理时可参考提问者前 12 分钟内最多 8 条脱敏消息。超过 15 分钟的回复需有明确引用或具体机型与主题依据。群聊和私聊分别取证，私聊客户的自述可补充机型，不能作为客服答复。接收器若没有采集人工答复，相关答案会留空。
+
+对相同标准问句忽略大小写、空格和标点后合并。每个来源使用独立的匿名会话标识和进度。已有内容只补空缺，不自动改写非空字段。豆包选择证据，答案显示脱敏摘录。模型限流或失败会延后重试。服务重启后沿用本地进度。没有新证据时不重复调用。
+
+「保存修改」会保存并锁定整条人工草稿，允许暂时留空。不同页面的旧版本无法覆盖已保存的修改。关闭页面前请先保存。提交待审核和批准入库仍分两步完成。自动补充不发送消息。运行 `uv run pytest tests/test_gap_worker.py tests/test_gap_context.py` 和 `npm.cmd --prefix web run typecheck` 验证。

@@ -3,11 +3,12 @@
 import {useEffect, useState} from "react";
 
 type Preview = {model:string; answer:string; note:string; evidence:string[]};
-type Gap = {id:string; question:string; product:string; origin:string; count:number; weak:boolean; context?:Preview|null};
+type Gap = {id:string; question:string; product:string; origin:string; count:number; weak:boolean; revision:number; context?:Preview|null};
 
 export default function ProductGaps({secret,onReview}:{secret:string;onReview:(id:string)=>void}){
   const [items,setItems]=useState<Gap[]>([]);
   const [active,setActive]=useState("");
+  const [revision,setRevision]=useState(0);
   const [question,setQuestion]=useState("");
   const [answer,setAnswer]=useState("");
   const [model,setModel]=useState("");
@@ -32,12 +33,26 @@ export default function ProductGaps({secret,onReview}:{secret:string;onReview:(i
     const timer=setInterval(load,15000);
     return ()=>{controller.abort();clearInterval(timer)};
   },[secret]);
+  async function saveEdit(){
+    setBusy(true);setError("");
+    try{
+      const response=await fetch(url+"/"+active+"/edit",{method:"POST",headers:{...headers,"Content-Type":"application/json"},
+        body:JSON.stringify({question,model,answer,revision})});
+      if(!response.ok)throw Error(response.status===409?"其他页面已有更新，你的输入仍保留，请核对后再保存。":"请检查并移除敏感内容后再保存。");
+      const result=await response.json();
+      setRevision(result.revision);
+      const context={model,answer,evidence:[],note:"已保存人工修改，后台不会改写。"};
+      setPreview(context);
+      setItems(prev=>prev.map(x=>x.id===active?{...x,revision:result.revision,question,context}:x));
+    }catch(e){setError(e instanceof Error?e.message:"保存失败")}
+    finally{setBusy(false)}
+  }
   async function submit(){
     setBusy(true);setError("");
     try{
       const response=await fetch(url+"/"+active,{method:"POST",headers:{...headers,"Content-Type":"application/json"},
         body:JSON.stringify({question:model.trim()&&!question.toLowerCase().replace(/[- ]/g,"").includes(model.trim().toLowerCase().replace(/[- ]/g,""))?
-          model.trim()+" · "+question:question,answer})});
+          model.trim()+" · "+question:question,answer,revision})});
       if(!response.ok)throw Error(response.status===422?"请注明产品和适用范围，移除个人信息、猜测或临时交易信息。":"清单已变化，请刷新后重试。");
       const result=await response.json();
       setSaved(result.id);setItems(prev=>prev.filter(x=>x.id!==active));setActive("");setAnswer("");
@@ -57,14 +72,14 @@ export default function ProductGaps({secret,onReview}:{secret:string;onReview:(i
     {items.map(item=><article key={item.id} className="flex items-center justify-between gap-4 border-b py-3 last:border-0">
       <div><p className="text-xs text-slate-500"><span className="font-semibold text-teal-800">{item.product}</span> · {item.origin} · {item.count} 次 · {item.weak?"已有回答待核实":"暂无可靠回答"}</p>
       <p className="mt-1 break-words">{item.question}</p>
-      {item.context&&<p className="mt-1 text-sm text-slate-600">{item.context.model||"机型未确认"} · {item.context.answer?"有群友经验草稿":"缺少可靠答复"}</p>}</div>
+      {item.context&&<p className="mt-1 text-sm text-slate-600">{item.context.model||"机型未确认"} · {item.revision?"已保存人工修改":item.context.answer?"有答复草稿":"缺少可靠答复"}</p>}</div>
       <button className="shrink-0 rounded-lg border px-3 py-2 text-sm disabled:opacity-40" disabled={!!active}
-        onClick={()=>{setActive(item.id);setPreview(item.context??null);setModel(item.context?.model||"");setQuestion(item.question);setAnswer(item.context?.answer||"");setError("");setSaved("")}}>{item.context?"核对草稿":"补充回答"}</button>
+        onClick={()=>{setActive(item.id);setRevision(item.revision);setPreview(item.context??null);setModel(item.context?.model||"");setQuestion(item.question);setAnswer(item.context?.answer||"");setError("");setSaved("")}}>{item.context?"核对草稿":"补充回答"}</button>
     </article>)}
     </div>
     {active&&<div className="mt-3 space-y-3 rounded-lg bg-slate-50 p-4">
       {preview&&<div className="text-sm">
-        <p className="font-semibold text-teal-800">豆包上下文复核 · 仅供内部审核</p>
+        <p className="font-semibold text-teal-800">{revision?"人工草稿 · 后台已锁定":"豆包上下文复核 · 仅供内部审核"}</p>
         <p className="mt-1 text-amber-900">{preview.note}</p>
         {!!preview.evidence.length&&<details className="mt-2"><summary className="cursor-pointer">查看脱敏依据（{preview.evidence.length}）</summary>
           {preview.evidence.map((text,i)=><blockquote key={i} className="mt-2 border-l-2 border-teal-600 pl-3 break-words">{text}</blockquote>)}</details>}
@@ -73,6 +88,7 @@ export default function ProductGaps({secret,onReview}:{secret:string;onReview:(i
       <label className="block text-sm">标准问题<input className="mt-1 w-full rounded border p-2" value={question} maxLength={255} onChange={e=>setQuestion(e.target.value)}/></label>
       <label className="block text-sm">你的解答<textarea rows={4} maxLength={600} className="mt-1 w-full rounded border p-2" value={answer} onChange={e=>setAnswer(e.target.value)}/></label>
       {error&&<p role="alert" className="text-red-700">{error}</p>}
+      <button disabled={busy||!question.trim()} className="mr-3 rounded-lg border border-teal-700 px-4 py-2 text-sm text-teal-800 disabled:opacity-40" onClick={saveEdit}>保存修改</button>
       <button disabled={busy||!question.trim()||!answer.trim()} className="rounded-lg bg-teal-800 px-4 py-2 text-sm text-white disabled:opacity-40" onClick={submit}>提交待审核</button>
       <button className="ml-4 text-sm" disabled={busy} onClick={()=>setActive("")}>取消</button>
     </div>}
