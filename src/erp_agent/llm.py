@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from erp_agent.ark_usage import error_kind, estimate, last_call, retry_at
 from erp_agent.channels.ingestion import token
 from erp_agent.core.config import Settings
 from erp_agent.db.base import utcnow
@@ -65,6 +66,24 @@ class OpenAIProvider:
             )
             if not reserved:
                 return None
+            if self.cfg.trial_doubao:
+                resume = retry_at(await last_call(db, tenant))
+                if resume and (
+                    now < resume
+                    or await db.scalar(
+                        select(Usage.id)
+                        .where(
+                            Usage.tenant_id == tenant,
+                            Usage.status == "reserved",
+                            Usage.created_at
+                            >= now - timedelta(seconds=self.cfg.llm_timeout_seconds + 5),
+                        )
+                        .limit(1)
+                    )
+                ):
+                    return None
+                if purpose == "health_probe" and not resume:
+                    return None
             count = await db.scalar(
                 select(func.count())
                 .select_from(Usage)
@@ -99,7 +118,10 @@ class OpenAIProvider:
                 or c.llm_base_url.rstrip("/") != ARK_URL
             ):
                 return None
-            clean = outbound(purpose, prompt)
+            if purpose == "health_probe":
+                system, clean = "Reply OK", "OK"
+            else:
+                clean = outbound(purpose, prompt)
             if not clean:
                 return None
         else:
@@ -108,13 +130,15 @@ class OpenAIProvider:
             "model": c.llm_model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": clean}],
             "temperature": c.llm_temperature,
-            "max_tokens": c.llm_max_output_tokens,
+            "max_tokens": min(8, c.llm_max_output_tokens)
+            if purpose == "health_probe"
+            else c.llm_max_output_tokens,
         }
         if c.llm_provider == "deepseek" or (
             c.llm_provider == "doubao" and c.llm_model.startswith("doubao-seed-2-2-turbo-")
         ):
             payload["thinking"] = {"type": "disabled"}
-        hold = len((system + clean).encode()) + 128 + c.llm_max_output_tokens
+        hold = len((system + clean).encode()) + 128 + payload["max_tokens"]
         async with httpx.AsyncClient(
             timeout=c.llm_timeout_seconds, transport=self.transport
         ) as http:
@@ -126,6 +150,7 @@ class OpenAIProvider:
                 result = cost = None
                 retry = False
                 actual = hold
+                status = "malformed"
                 try:
                     async with asyncio.timeout(c.llm_timeout_seconds):
                         resp = await http.post(
@@ -136,24 +161,25 @@ class OpenAIProvider:
                     resp.raise_for_status()
                     data = resp.json()
                     usage = data.get("usage") or {}
-                    actual = max(1, int(usage.get("total_tokens") or hold))
-                    if (
-                        c.llm_input_per_million is not None
-                        and c.llm_output_per_million is not None
-                        and usage
-                    ):
-                        cost = (
-                            usage["prompt_tokens"] * c.llm_input_per_million
-                            + usage["completion_tokens"] * c.llm_output_per_million
-                        ) / 1e6
-                    result = redact_pii(
-                        data["choices"][0]["message"]["content"]
-                    ).redacted_text.strip()
+                    total = usage.get("total_tokens")
+                    measured = type(total) is int and total > 0
+                    if measured:
+                        actual = total
+                        cost = estimate(c, usage)
+                    content = data["choices"][0]["message"]["content"]
+                    if isinstance(content, str):
+                        result = redact_pii(content).redacted_text.strip()
+                    if result:
+                        status = "ok" if measured else "unmetered"
                 except httpx.HTTPStatusError as exc:
+                    status = error_kind(exc.response)
+                    if c.trial_doubao and exc.response.status_code in (400, 401, 403, 404, 429):
+                        actual = 0
                     retry = exc.response.status_code == 429 or exc.response.status_code >= 500
                 except (httpx.TransportError, TimeoutError):
+                    status = "network"
                     retry = True
-                except (KeyError, ValueError, TypeError, IndexError):
+                except (KeyError, ValueError, TypeError, IndexError, AttributeError):
                     pass
                 async with AsyncSession(self.bind) as db:
                     await db.execute(
@@ -167,12 +193,12 @@ class OpenAIProvider:
                         .values(
                             tokens=actual,
                             cost=cost,
-                            status="ok" if result else "failed",
+                            status=status if c.trial_doubao else ("ok" if result else "failed"),
                             duration_ms=int(1000 * (time.monotonic() - start)),
                         )
                     )
                     await db.commit()
-                if not retry or attempt == c.llm_max_retries:
+                if c.trial_doubao or not retry or attempt == c.llm_max_retries:
                     return result
                 await asyncio.sleep(0.25 * 2**attempt)
         return None

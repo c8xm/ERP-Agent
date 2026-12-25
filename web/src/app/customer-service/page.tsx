@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import GroupReport from "./GroupReport";
 import ProductGaps from "./ProductGaps";
 import TrialHealth from "./TrialHealth";
+import ArkHealth from "./ArkHealth";
 import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from "lucide-react";
 
 type Row = { id:string; question:string; answer:string; status:string; score?:number; draft_source?:string;
@@ -185,6 +186,7 @@ export default function CustomerService(){
         <div key={title}><div className="text-sm text-slate-300">{title}</div><strong className="text-2xl font-medium">{i>0&&i<4?(Number(value)*100).toFixed(1)+"%":value}</strong></div>)}
     </section>}
     {trial&&stats&&<TrialHealth secret={key}/>}
+    {trial&&stats&&<ArkHealth secret={key}/>}
     {trial&&stats&&<ProductGaps secret={key} onReview={async id=>{
       try{
         const pending:Row[]=await api("reviews");

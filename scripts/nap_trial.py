@@ -106,6 +106,7 @@ async def listen():
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
+    from erp_agent.api.v1.ark_health import monitor_ark
     from erp_agent.learning.demand import monitor_demands
     from erp_agent.learning.gap_worker import run_gap_worker
     from erp_agent.learning.product_focus import monitor
@@ -116,6 +117,7 @@ async def lifespan(app):
     tasks = [asyncio.create_task(listen()), asyncio.create_task(run_worker(get_settings()))]
     tasks.append(asyncio.create_task(app.state.health.monitor()))
     if get_settings().trial_group_analysis:
+        tasks.append(asyncio.create_task(monitor_ark(get_settings())))
         tasks.append(asyncio.create_task(run_reviews(get_settings())))
         tasks.append(asyncio.create_task(monitor(get_settings())))
         tasks.append(asyncio.create_task(run_gap_worker(get_settings())))
@@ -158,7 +160,7 @@ def make_app(*, doubao=False):
     cfg.learning_raw_retention_days = 1
     from fastapi.responses import JSONResponse
 
-    from erp_agent.api.v1 import drafts, group_report, product_gaps, reviews
+    from erp_agent.api.v1 import ark_health, drafts, group_report, product_gaps, reviews
     from erp_agent.core.exceptions import ERPAgentError
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -170,6 +172,7 @@ def make_app(*, doubao=False):
         from recover_group import audit_login
     app.state.health = TrialHealth(LAB, configuration, audit_login)
     app.include_router(app.state.health.router(), prefix="/api/v1")
+    app.include_router(ark_health.router, prefix="/api/v1")
 
     @app.exception_handler(ERPAgentError)
     async def domain_error(request, exc):
