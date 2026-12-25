@@ -34,7 +34,24 @@ def outbound(purpose: str, prompt: str) -> str | None:
         payload = json.loads(prompt)
         if not isinstance(payload, dict):
             return None
-        if purpose == "group_triage" and set(payload) == {"context", "messages"}:
+        if purpose == "thread_review" and set(payload) == {"lines"}:
+            lines = payload["lines"]
+            if not isinstance(lines, list) or not 1 <= len(lines) <= 60:
+                return None
+            fields = []
+            for i, line in enumerate(lines, 1):
+                if (
+                    not isinstance(line, list)
+                    or len(line) != 5
+                    or not all(type(n) is int for n in line[:4])
+                    or not 1 <= line[0] <= len(lines)
+                    or not 0 <= line[1] <= 9999
+                    or not 0 <= line[2] < i
+                    or not 0 <= line[3] <= len(lines)
+                ):
+                    return None
+                fields.append(line[4])
+        elif purpose == "group_triage" and set(payload) == {"context", "messages"}:
             context, messages = payload["context"], payload["messages"]
             if not (
                 isinstance(context, list)
@@ -68,6 +85,11 @@ def outbound(purpose: str, prompt: str) -> str | None:
             for s in clean
         ):
             return None
+        if purpose == "thread_review":
+            return json.dumps(
+                {"lines": [[*line[:4], text] for line, text in zip(lines, clean, strict=True)]},
+                ensure_ascii=False,
+            )
         if purpose == "group_triage":
             return json.dumps(
                 {"context": clean[: len(context)], "messages": clean[len(context) :]},

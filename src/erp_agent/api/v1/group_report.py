@@ -90,7 +90,7 @@ async def report(
             )
             .order_by(G.sent_at)
         )
-        for key, source, status, answer, score in links:
+        for key, source, status, answer, score in links.unique():
             if status != "rejected":
                 answers.setdefault(key, []).append(
                     dict(source=source, status=status, answer=scrub(answer)[:500], score=score)
