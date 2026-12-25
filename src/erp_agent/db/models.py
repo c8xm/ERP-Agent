@@ -476,6 +476,13 @@ class RawMessage(Base, TenantMixin, TimestampMixin):
     processed: Mapped[bool] = mapped_column(default=False)
 
 
+class ThreadCheck(Base, TenantMixin, TimestampMixin):
+    """Progress only. A completed window must not be billed again on restart."""
+
+    __tablename__ = "thread_checks"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
 class GroupInsight(Base, TenantMixin, TimestampMixin):
     """One local decision per source event, independent of raw message expiry."""
 

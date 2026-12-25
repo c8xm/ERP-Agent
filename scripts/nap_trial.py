@@ -97,11 +97,22 @@ async def main():
         update("disconnected")
 
 
+async def listen():
+    while True:
+        with contextlib.suppress(OSError, ValueError):
+            await main()
+        await asyncio.sleep(15)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app):
+    from erp_agent.learning.thread_worker import run_reviews
+
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    tasks = [asyncio.create_task(main()), asyncio.create_task(run_worker(get_settings()))]
+    tasks = [asyncio.create_task(listen()), asyncio.create_task(run_worker(get_settings()))]
+    if get_settings().trial_group_analysis:
+        tasks.append(asyncio.create_task(run_reviews(get_settings())))
     try:
         yield
     finally:
