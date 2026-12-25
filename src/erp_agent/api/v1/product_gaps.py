@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from erp_agent.api.deps import get_tenant_id, require_internal_auth
 from erp_agent.db.models import Candidate, GapContext, GapEdit, ProductCheck
 from erp_agent.db.session import get_db_session
+from erp_agent.learning.demand_board import board
 from erp_agent.learning.group_triage import TENANT
 from erp_agent.learning.pipeline import reusable
 from erp_agent.learning.product_focus import eligible_pair, relevant
@@ -104,6 +105,22 @@ async def listing(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depen
     return await gaps(db, tenant)
 
 
+@router.get("/demands")
+async def demands(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depends(get_db_session)):
+    return await board(db, tenant, await gaps(db, tenant))
+
+
+async def editable(db, tenant, key):
+    items = await gaps(db, tenant)
+    item = next((x for x in items if x["id"] == key), None)
+    if item:
+        return item
+    return next(
+        (x for x in await board(db, tenant, items) if x["id"] == key and x["status"] == "待补充"),
+        None,
+    )
+
+
 @router.post("/{key}/edit")
 async def save_edit(
     key: str,
@@ -111,7 +128,7 @@ async def save_edit(
     tenant: str = Depends(get_tenant_id),
     db: AsyncSession = Depends(get_db_session),
 ):
-    item = next((x for x in await gaps(db, tenant) if x["id"] == key), None)
+    item = await editable(db, tenant, key)
     if not item or item["revision"] != body.revision:
         raise HTTPException(409, "Refresh list")
     values = dict(
@@ -150,7 +167,7 @@ async def submit(
     tenant: str = Depends(get_tenant_id),
     db: AsyncSession = Depends(get_db_session),
 ):
-    item = next((x for x in await gaps(db, tenant) if x["id"] == key), None)
+    item = await editable(db, tenant, key)
     if not item or item["revision"] != body.revision:
         raise HTTPException(409, "Refresh list")
     q, a = clean(body.question), clean(body.answer)
@@ -158,7 +175,7 @@ async def submit(
         not q
         or not a
         or len(q) > 255
-        or not relevant(q)
+        or (not relevant(q) and "category" not in item)
         or not eligible_pair(q, a)
         or not reusable(q, a)
     ):

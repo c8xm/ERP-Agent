@@ -81,3 +81,11 @@ docker.exe --context desktop-linux compose -f data/nap-lab/compose.yaml up -d --
 每次登录后对前五秒的群聊同步记录做一次只读对账。若提示遗漏，在项目目录执行 `uv run python scripts/recover_group.py --start "$start" --end "$end" --login-sync`。使用带时区的 ISO 时间，开始时间为掉线前最后一条消息之后，结束时间为登录同步结束，窗口最长 12 小时。核实预览后加 `--apply` 写入学习队列。仅在同步记录按群内时间顺序返回时使用该模式，程序会跳过已知历史锚点及之前的内容。普通实时窗口去掉 `--login-sync`。重跑检查 eligible 应为 0。
 
 容器只保留可见的同步片段，原始发送时间和完整消息编号可能缺失。同步批次使用接收时间并分开处理，不与实时聊天按时间拼接。对账无法证明整段离线历史已覆盖。运行 `uv run pytest tests/test_nap_health.py tests/test_trial_service.py` 验证。
+
+## M38 客户需求排行
+
+在已配置豆包的试用环境运行 `uv run python scripts/nap_trial.py --doubao`。后台每分钟检查一批已沉淀至少 90 秒的消息，先脱敏，再由豆包提取问题和归并同义问法。离线补跑可在试用服务停止时执行 `uv run python scripts/review_demands.py`，避免两个任务同时分析。处理范围限本地仍在保留期内的可用消息，已处理记录会跳过。模型限流或预算用尽时留待后续处理。
+
+打开工作台的「客户需求排行」，筛选产品咨询、故障反馈、功能建议或购买需求。同一会话中同一人 90 秒内分开发出的同一问题合计一次。不同用户的同义问题分别计次，咨询次数不代表独立客户数。综合分为咨询次数乘以相关性权重，明确产品为 3，通用掌机为 2，其余待核实为 1。机型、规格和检测目的等有差异时分开核对。同步记录的接收时间可能与实际发言时间不同，合并结果需人工复核。
+
+展开条目核对问法，补充机型和答案，保存修改后可提交审核。排行不会自动发布知识或发送消息。回归测试运行 `uv run pytest tests/test_demand.py tests/test_trial_service.py` 和 `npm.cmd --prefix web run typecheck`。

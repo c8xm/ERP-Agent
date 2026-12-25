@@ -24,7 +24,14 @@ async def test_local_trial_has_no_egress_or_channels(monkeypatch, tmp_path):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as c:
-        for path in ("reviews", "drafts", "product-gaps", "trial-health", "trial-health/qr"):
+        for path in (
+            "reviews",
+            "drafts",
+            "product-gaps",
+            "product-gaps/demands",
+            "trial-health",
+            "trial-health/qr",
+        ):
             assert (await c.get("/api/v1/" + path)).status_code == 401
         assert (await c.post("/api/v1/trial-health/relogin")).status_code == 401
         for path in ("channels/onebot/events", "learning/desktop", "mcp"):

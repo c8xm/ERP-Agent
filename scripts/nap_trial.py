@@ -106,6 +106,7 @@ async def listen():
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
+    from erp_agent.learning.demand import monitor_demands
     from erp_agent.learning.gap_worker import run_gap_worker
     from erp_agent.learning.product_focus import monitor
     from erp_agent.learning.thread_worker import run_reviews
@@ -118,6 +119,7 @@ async def lifespan(app):
         tasks.append(asyncio.create_task(run_reviews(get_settings())))
         tasks.append(asyncio.create_task(monitor(get_settings())))
         tasks.append(asyncio.create_task(run_gap_worker(get_settings())))
+        tasks.append(asyncio.create_task(monitor_demands(get_settings())))
     try:
         yield
     finally:

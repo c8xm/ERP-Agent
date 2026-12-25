@@ -486,6 +486,20 @@ class TrialMessageRef(Base):
     original: Mapped[str] = mapped_column(String(64), index=True)
 
 
+class DemandCheck(Base, TenantMixin, TimestampMixin):
+    """One progress marker per source. Only the final fragment owns a demand."""
+
+    __tablename__ = "demand_checks"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    category: Mapped[str] = mapped_column(String(24), default="")
+    product: Mapped[str] = mapped_column(String(50), default="")
+    origin: Mapped[str] = mapped_column(String(12))
+    fragments: Mapped[list] = mapped_column(JSONVariant, default=list)
+    topic: Mapped[str] = mapped_column(String(64), default="", index=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class GapProgress(Base, TenantMixin):
     """Anonymized thread binding and durable, per-question review cursor."""
 
