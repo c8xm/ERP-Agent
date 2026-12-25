@@ -55,3 +55,11 @@ docker.exe --context desktop-linux compose -f data/nap-lab/compose.yaml up -d --
 在「待补充知识清单」优先核对明确机型的问题。标记为「已有回答待核实」的条目可先在「知识审核」检查已有候选。相同问句忽略大小写、空格及标点后合并。点击「补充回答」可修改问题、注明适用机型并补答。「提交待审核」只建立候选。驳回后问题回到清单，批准后才写入知识库。历史候选保留原审核状态。此流程不发送 QQ 消息。
 
 运行 `uv run pytest tests/test_product_focus.py tests/test_trial_service.py` 和 `npm.cmd --prefix web run typecheck` 验证。
+
+## M35 上下文草稿
+
+在清单点击「核对草稿」查看缺失条件与脱敏依据，编辑机型、标准问题和回答。留空代表证据不足。群友个例不能当作官方结论。提交后仍须在知识审核中批准。草稿和选中的脱敏摘录存放在小号数据库，独立于 QQ 回复草稿。
+
+在项目根目录执行 `uv run python scripts/review_gap_context.py`，只对仍有原始记录的开放问题调用豆包。每条只使用同会话前 12 分钟及后 15 分钟内通过过滤的上下文，最多取前 18 条、后 35 条。脚本按上下文摘要复用本地预览，文件位于已忽略的 `data/nap-lab/gap-context/`。
+
+操作员逐条核对来源后，可在该目录创建 `checked.json`，用问题 ID 作键，值为相应预览对象并补充 `note`。保留 digest，核对 product、model_lines、answer 和 answer_lines。缺证据的字段填空字符串并清空对应行号数组。执行 `uv run python scripts/review_gap_context.py --apply-checked` 只导入未创建过的内部草稿。原始上下文变化时需重新复核。运行 `uv run pytest tests/test_gap_context.py` 验证。

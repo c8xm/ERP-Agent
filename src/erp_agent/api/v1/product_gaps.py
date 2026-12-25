@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from erp_agent.api.deps import get_tenant_id, require_internal_auth
-from erp_agent.db.models import Candidate, ProductCheck
+from erp_agent.db.models import Candidate, GapContext, ProductCheck
 from erp_agent.db.session import get_db_session
 from erp_agent.learning.group_triage import TENANT
 from erp_agent.learning.pipeline import reusable
@@ -46,6 +46,9 @@ async def gaps(db, tenant):
     for c in await db.scalars(select(Candidate).where(Candidate.tenant_id == TENANT)):
         for source in c.sources:
             links[source].append(c)
+    previews = {
+        x.id: x for x in await db.scalars(select(GapContext).where(GapContext.tenant_id == TENANT))
+    }
     result = []
     for rows in groups.values():
         row = rows[0]
@@ -55,8 +58,17 @@ async def gaps(db, tenant):
             for c in related.values()
         ):
             continue
+        draft = previews.get(row.id)
         result.append(
             dict(
+                context=dict(
+                    model=draft.model_name,
+                    answer=draft.answer,
+                    note=draft.note,
+                    evidence=[x["text"] for x in draft.evidence],
+                )
+                if draft
+                else None,
                 id=row.id,
                 question=row.question,
                 product=row.product,

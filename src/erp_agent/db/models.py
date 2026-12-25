@@ -486,6 +486,17 @@ class TrialMessageRef(Base):
     original: Mapped[str] = mapped_column(String(64), index=True)
 
 
+class GapContext(Base, TenantMixin, TimestampMixin):
+    """Local only. Never retrieved as approved knowledge or a QQ reply."""
+
+    __tablename__ = "gap_contexts"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    model_name: Mapped[str] = mapped_column(String(50))
+    answer: Mapped[str] = mapped_column(Text)
+    note: Mapped[str] = mapped_column(String(255))
+    evidence: Mapped[list] = mapped_column(JSONVariant)
+
+
 class ProductCheck(Base, TenantMixin, TimestampMixin):
     """Trial product review progress. Only keep sanitized questions past raw expiry."""
 

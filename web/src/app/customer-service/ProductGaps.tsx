@@ -2,13 +2,16 @@
 
 import {useEffect, useState} from "react";
 
-type Gap = {id:string; question:string; product:string; origin:string; count:number; weak:boolean};
+type Preview = {model:string; answer:string; note:string; evidence:string[]};
+type Gap = {id:string; question:string; product:string; origin:string; count:number; weak:boolean; context?:Preview|null};
 
 export default function ProductGaps({secret,onReview}:{secret:string;onReview:(id:string)=>void}){
   const [items,setItems]=useState<Gap[]>([]);
   const [active,setActive]=useState("");
   const [question,setQuestion]=useState("");
   const [answer,setAnswer]=useState("");
+  const [model,setModel]=useState("");
+  const [preview,setPreview]=useState<Preview|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [failed,setFailed]=useState(false);
@@ -33,7 +36,8 @@ export default function ProductGaps({secret,onReview}:{secret:string;onReview:(i
     setBusy(true);setError("");
     try{
       const response=await fetch(url+"/"+active,{method:"POST",headers:{...headers,"Content-Type":"application/json"},
-        body:JSON.stringify({question,answer})});
+        body:JSON.stringify({question:model.trim()&&!question.toLowerCase().replace(/[- ]/g,"").includes(model.trim().toLowerCase().replace(/[- ]/g,""))?
+          model.trim()+" · "+question:question,answer})});
       if(!response.ok)throw Error(response.status===422?"请注明产品和适用范围，移除个人信息、猜测或临时交易信息。":"清单已变化，请刷新后重试。");
       const result=await response.json();
       setSaved(result.id);setItems(prev=>prev.filter(x=>x.id!==active));setActive("");setAnswer("");
@@ -52,12 +56,20 @@ export default function ProductGaps({secret,onReview}:{secret:string;onReview:(i
     {!failed&&!items.length&&<p className="py-5 text-slate-500">暂无待补充问题</p>}
     {items.map(item=><article key={item.id} className="flex items-center justify-between gap-4 border-b py-3 last:border-0">
       <div><p className="text-xs text-slate-500"><span className="font-semibold text-teal-800">{item.product}</span> · {item.origin} · {item.count} 次 · {item.weak?"已有回答待核实":"暂无可靠回答"}</p>
-      <p className="mt-1 break-words">{item.question}</p></div>
+      <p className="mt-1 break-words">{item.question}</p>
+      {item.context&&<p className="mt-1 text-sm text-slate-600">{item.context.model||"机型未确认"} · {item.context.answer?"有群友经验草稿":"缺少可靠答复"}</p>}</div>
       <button className="shrink-0 rounded-lg border px-3 py-2 text-sm disabled:opacity-40" disabled={!!active}
-        onClick={()=>{setActive(item.id);setQuestion(item.question);setAnswer("");setError("");setSaved("")}}>补充回答</button>
+        onClick={()=>{setActive(item.id);setPreview(item.context??null);setModel(item.context?.model||"");setQuestion(item.question);setAnswer(item.context?.answer||"");setError("");setSaved("")}}>{item.context?"核对草稿":"补充回答"}</button>
     </article>)}
     </div>
     {active&&<div className="mt-3 space-y-3 rounded-lg bg-slate-50 p-4">
+      {preview&&<div className="text-sm">
+        <p className="font-semibold text-teal-800">豆包上下文复核 · 仅供内部审核</p>
+        <p className="mt-1 text-amber-900">{preview.note}</p>
+        {!!preview.evidence.length&&<details className="mt-2"><summary className="cursor-pointer">查看脱敏依据（{preview.evidence.length}）</summary>
+          {preview.evidence.map((text,i)=><blockquote key={i} className="mt-2 border-l-2 border-teal-600 pl-3 break-words">{text}</blockquote>)}</details>}
+      </div>}
+      <label className="block text-sm">适用机型（确认后写入标准问题）<input className="mt-1 w-full rounded border p-2" maxLength={50} placeholder="缺少依据，可留空" value={model} onChange={e=>setModel(e.target.value)}/></label>
       <label className="block text-sm">标准问题<input className="mt-1 w-full rounded border p-2" value={question} maxLength={255} onChange={e=>setQuestion(e.target.value)}/></label>
       <label className="block text-sm">你的解答<textarea rows={4} maxLength={600} className="mt-1 w-full rounded border p-2" value={answer} onChange={e=>setAnswer(e.target.value)}/></label>
       {error&&<p role="alert" className="text-red-700">{error}</p>}
