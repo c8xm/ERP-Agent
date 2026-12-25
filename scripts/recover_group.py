@@ -36,11 +36,31 @@ def parse(line):
     return datetime.fromisoformat(stamp), peer, sender, scrub(" ".join(text.split())).strip()
 
 
-def reconcile(lines, existing, scope, cfg, start, end):
+def reconcile(lines, existing, scope, cfg, start, end, *, login_sync=False):
     counts = Counter()
     staged = []
     used = set()
-    for line in lines:
+    # Login snapshots repeat older history at nearly identical reception times.
+    # Find each group's last known pre-outage anchor before comparing live rows.
+    boundaries = {}
+    seen = {}
+    if login_sync:
+        for r in existing:
+            normalized = "".join(scrub(r.body).split())
+            if normalized:
+                seen.setdefault((r.conversation_key, r.sender_key, normalized), []).append(r)
+        for index, line in enumerate(lines):
+            event = parse(line)
+            if not event or not start <= event[0] < end:
+                continue
+            _, peer, sender, text = event
+            key = token(
+                cfg, TENANT, "onebot_v11", scope.account, f"lab-{scope.account}-group:{peer}"
+            )
+            matches = seen.get((key, token(cfg, key, sender), "".join(text.split())), [])
+            if any(aware(r.sent_at) < start for r in matches):
+                boundaries[key] = index
+    for index, line in enumerate(lines):
         event = parse(line)
         if not event:
             continue
@@ -57,6 +77,18 @@ def reconcile(lines, existing, scope, cfg, start, end):
         key = token(cfg, TENANT, "onebot_v11", scope.account, f"lab-{scope.account}-group:{peer}")
         who = token(cfg, key, sender)
         mid = token(cfg, key, "log", ts.isoformat(), who, text)
+        if login_sync:
+            if index <= boundaries.get(key, -1):
+                counts["prior_history"] += 1
+                continue
+            if any(x.id == mid for x in existing):
+                counts["recovered_before"] += 1
+                continue
+            matches = seen.get((key, who, "".join(text.split())), [])
+            if matches:
+                used.add(matches[0].id)
+                counts["matched"] += 1
+                continue
         nearby = [
             r
             for r in existing
@@ -84,7 +116,7 @@ def reconcile(lines, existing, scope, cfg, start, end):
             for r in nearby
             if r.id not in used and abs((aware(r.created_at) - ts).total_seconds()) <= 1
         ]
-        if close:
+        if close and not login_sync:
             used.add(close[0].id)
             counts["ambiguous"] += 1
             continue
@@ -98,7 +130,8 @@ def reconcile(lines, existing, scope, cfg, start, end):
             RawMessage(
                 id=mid,
                 tenant_id=TENANT,
-                conversation_key=key,
+                # The log has no original send time. Never pair this burst with live traffic.
+                conversation_key=token(cfg, key, "sync", start.isoformat()) if login_sync else key,
                 sender_key=who,
                 role="group_peer",
                 body=text,
@@ -122,6 +155,48 @@ def allowed_scope_sender(cfg, scope, sender):
     from dataclasses import replace
 
     return allowed(replace(scope, mode="all"), cfg, "private", sender)
+
+
+async def audit_login(health, login):
+    """Estimate omissions only for the login burst, never replay on a timer."""
+    scope = health.scope()
+    path = f"/app/.napuketto/{scope.account}/napuketto-boot.log"
+    raw = await asyncio.to_thread(
+        health.docker, "exec", "-T", "--user", "node", "nap", "awk", "/接收 <- 群聊/ {print}", path
+    )
+    start = datetime.fromtimestamp(login, UTC)
+    end = start + timedelta(seconds=5)
+    lines = [
+        line
+        for line in raw.splitlines()
+        if start.isoformat()[:16] <= line[1:17] <= end.isoformat()[:16]
+        and line[1:24] >= start.isoformat(timespec="milliseconds")[:23]
+    ]
+    async with get_session_factory()() as db:
+        rows = (
+            await db.scalars(
+                select(RawMessage).where(
+                    RawMessage.tenant_id == TENANT, RawMessage.role.in_(list(TRUST))
+                )
+            )
+        ).all()
+        before = max(
+            (aware(r.created_at) for r in rows if aware(r.created_at) < start),
+            default=start - timedelta(seconds=1),
+        )
+        counts, _ = reconcile(
+            lines,
+            rows,
+            scope,
+            get_settings(),
+            min(start, before + timedelta(microseconds=1)),
+            end,
+            login_sync=True,
+        )
+        return {
+            k: counts[k]
+            for k in ("received", "eligible", "recovered_before", "no_text", "prior_history")
+        }
 
 
 async def run(args):
@@ -175,6 +250,7 @@ async def run(args):
             cfg,
             start.astimezone(UTC),
             end.astimezone(UTC),
+            login_sync=args.login_sync,
         )
         if args.apply:
             counts["added"] = await save_group(db, staged)
@@ -186,4 +262,9 @@ if __name__ == "__main__":
     parser.add_argument("--start", required=True)
     parser.add_argument("--end", required=True)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument(
+        "--login-sync",
+        action="store_true",
+        help="Ordered login snapshot only; start at the outage boundary",
+    )
     asyncio.run(run(parser.parse_args()))

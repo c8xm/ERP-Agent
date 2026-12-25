@@ -113,6 +113,7 @@ async def lifespan(app):
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     tasks = [asyncio.create_task(listen()), asyncio.create_task(run_worker(get_settings()))]
+    tasks.append(asyncio.create_task(app.state.health.monitor()))
     if get_settings().trial_group_analysis:
         tasks.append(asyncio.create_task(run_reviews(get_settings())))
         tasks.append(asyncio.create_task(monitor(get_settings())))
@@ -159,6 +160,14 @@ def make_app(*, doubao=False):
     from erp_agent.core.exceptions import ERPAgentError
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    from erp_agent.channels.nap_health import TrialHealth
+
+    if __package__:
+        from scripts.recover_group import audit_login
+    else:
+        from recover_group import audit_login
+    app.state.health = TrialHealth(LAB, configuration, audit_login)
+    app.include_router(app.state.health.router(), prefix="/api/v1")
 
     @app.exception_handler(ERPAgentError)
     async def domain_error(request, exc):

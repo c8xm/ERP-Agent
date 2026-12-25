@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import GroupReport from "./GroupReport";
 import ProductGaps from "./ProductGaps";
+import TrialHealth from "./TrialHealth";
 import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from "lucide-react";
 
 type Row = { id:string; question:string; answer:string; status:string; score?:number; draft_source?:string;
@@ -183,6 +184,7 @@ export default function CustomerService(){
       {[["近 7 日咨询",stats.total],["自动回复率",stats.auto],["转人工率",stats.handoff],["被纠正率",stats.corrected],["有效知识",stats.documents]].map(([title,value],i)=>
         <div key={title}><div className="text-sm text-slate-300">{title}</div><strong className="text-2xl font-medium">{i>0&&i<4?(Number(value)*100).toFixed(1)+"%":value}</strong></div>)}
     </section>}
+    {trial&&stats&&<TrialHealth secret={key}/>}
     {trial&&stats&&<ProductGaps secret={key} onReview={async id=>{
       try{
         const pending:Row[]=await api("reviews");
