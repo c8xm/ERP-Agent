@@ -11,6 +11,26 @@ from erp_agent.channels.delivery_policy import muted
 from erp_agent.channels.ingestion import ids
 from erp_agent.core.config import get_settings
 
+FAILURES = {
+    "scope",
+    "account",
+    "not_friend",
+    "expired",
+    "duplicate",
+    "lock_failed",
+    "rejected",
+    "preflight_failed",
+    "unknown",
+}
+RECEIPT = re.compile(r"acknowledged:(-?[1-9][0-9]{0,20})")
+
+
+def parse_result(value):
+    match = RECEIPT.fullmatch(value)
+    if match:
+        return "acknowledged", match[1]
+    return (value if value in FAILURES else "unknown"), None
+
 
 class FriendTest:
     def __init__(self, lab: Path):
@@ -30,11 +50,16 @@ class FriendTest:
                 return None
             path = self.folder / (code + ".result")
             state = "armed" if grant["start"] <= time.time() < grant["until"] else "expired"
+            receipt = None
             if path.exists():
                 state = path.read_text(encoding="utf8")
                 if state not in {"acknowledged", "claimed"}:
+                    state, receipt = parse_result(state)
+                if state == "claimed" and time.time() - path.stat().st_mtime > 30:
                     state = "unknown"
-            return dict(state=state, peer=grant["peer"][-4:], until=int(grant["until"]))
+            return dict(
+                state=state, peer=grant["peer"][-4:], until=int(grant["until"]), receipt=receipt
+            )
         except (TypeError, ValueError, KeyError, OSError):
             return None
 
@@ -62,10 +87,13 @@ class FriendTest:
                 stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 timeout=24,
-                check=True,
+                check=False,
             )
-            if result.stdout.strip() == b"acknowledged":
-                return "acknowledged"
+            value = result.stdout.decode("ascii", errors="replace").strip()
+            state, receipt = parse_result(value)
+            if receipt:
+                return value if result.returncode == 0 else "unknown"
+            return state
         except (OSError, subprocess.SubprocessError):
             pass
         return "unknown"
@@ -103,6 +131,14 @@ class FriendTest:
             sent = event.get("time")
             parts = event.get("message")
             if (
+                grant["account"] == account
+                and grant["peer"] == msg.external_user_id
+                and len(parts) == 1
+            ):
+                old = re.fullmatch(r"测试([A-Z]{6})", parts[0]["data"].get("text", "").strip())
+                if old and old[1] != code and (self.folder / (old[1] + ".result")).exists():
+                    return "test_retired"
+            if (
                 grant["account"] != account
                 or grant["peer"] != msg.external_user_id
                 or not re.fullmatch("[A-Z]{6}", code)
@@ -125,6 +161,6 @@ class FriendTest:
                 return "test_duplicate"
             result = await asyncio.to_thread(self.dispatch, code)
             path.write_text(result, encoding="utf8")
-            return "test_" + result
+            return "test_" + parse_result(result)[0]
         except (ValueError, KeyError, TypeError, OSError, AttributeError):
             return None

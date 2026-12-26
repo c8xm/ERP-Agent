@@ -16,6 +16,12 @@ uv run python scripts/nap_trial.py --doubao --friend-test
 
 离线验证运行 `uv run pytest tests/test_friend_test.py` 与 `node --test tests/nap_friend.test.cjs`。这两项测试都不会访问真实好友。
 
+### M42 防重复目录与回执
+
+小号容器初始化时单独创建 `/run/nap-study/friend-locks`，权限为 0700，属主为 node 用户。父目录仍归 root 所有。已运行的旧容器可在本地试用目录执行一次 `docker compose exec -T --user root nap node -e "require('/history.cjs').initLocks()"`，仅适用于该子目录不存在的情况。执行 `docker compose exec -T --user node nap node /friend.cjs probe` 验证实际写入和清理临时标记，返回 writable 表示通过，不会向 QQ 发送消息。
+
+工作台区分发送前失败、接口拒绝、回执未知和已确认。新测试只有收到有效的消息编号才算接口确认，不表示好友已读。任何结果都保留本机防重复文件，重启后也不会自动重试。请勿删除旧标记或复用口令。更换口令时仅替换本地授权文件，保留原账号和好友范围。
+
 ## 本机部署
 
 在 Windows 项目根目录运行。需要已安装依赖、已启动的 Docker Desktop Linux 引擎、已配置内部密钥和内部账号排除清单。主服务保持草稿模式，关闭自动发送。本次试跑没有开机自启。

@@ -7,6 +7,12 @@ const port = 18376
 const allow = new Set(['get_login_info','get_group_list','get_friend_list',
   'get_group_msg_history','get_friend_msg_history'])
 
+function initLocks() {
+  const locks=dir+'/friend-locks'
+  fs.mkdirSync(locks,{mode:0o700})
+  fs.chownSync(locks,1000,1000)
+}
+
 function init() {
   const base = fs.readFileSync(source,'utf8')
   if(!/^httpServers = \[\]\r?$/m.test(base)) throw Error('expected empty HTTP list')
@@ -15,6 +21,7 @@ function init() {
     '\n[[accounts.onebot11.httpServers]]\nenabled = true\nhost = "127.0.0.1"\nport = '+port+'\ntoken = "'+key+'"\n'
   fs.writeFileSync(path,config,{mode:0o600,flag:'wx'})
   fs.chownSync(path,1000,1000)
+  initLocks()
 }
 
 function parameters(action,peer,cursor) {
@@ -68,7 +75,7 @@ async function read() {
     }
   }
 }
-module.exports={parameters}
+module.exports={parameters,initLocks}
 if(require.main===module){
   if(process.argv[2]==='init') init()
   else if(process.argv[2]==='read') read().catch(()=>{process.exitCode=1})

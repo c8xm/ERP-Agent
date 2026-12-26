@@ -13,7 +13,7 @@ type Row = { id:string; question:string; answer:string; status:string; score?:nu
   needs_human?:boolean; human_reason?:string; qq_number?:string; qq_label?:string; created_at?:string;
   confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[] };
 type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number; trial_doubao?:boolean;
-  friend_test?:{state:string;peer:string;until:number}|null;
+  friend_test?:{state:string;peer:string;until:number;receipt?:string|null}|null;
   documents:number; unanswered:[string,number][]; tokens:number; cost:number|null };
 type Version = {id:string; version:number; item:string; reviewer:string; created_at:string};
 type Watch = {state:string; view:string|null; bound:boolean; result:string|null;
@@ -151,7 +151,14 @@ export default function CustomerService(){
         好友尾号 {stats.friend_test.peer} · {{
           armed:"仅匹配测试口令后回复一次，截止 "+new Date(stats.friend_test.until*1000).toLocaleTimeString("zh-CN"),
           claimed:"已锁定本次测试，等待回执，不会重复发送",
-          acknowledged:"已收到小号发送回执，测试结束",
+          acknowledged:"发送接口已确认"+(stats.friend_test.receipt?" · 消息编号 "+stats.friend_test.receipt:"")+"，不代表对方已读",
+          lock_failed:"防重复标记写入失败，未发起发送",
+          duplicate:"已拦截重复请求，未再次发送",
+          preflight_failed:"发送前检查失败，未发起发送",
+          account:"登录账号不符，未发送",
+          scope:"测试范围不符，未发送",
+          not_friend:"未确认好友关系，未发送",
+          rejected:"接口拒绝发送，不会重试",
           unknown:"未确认发送结果，已停止重试",
           expired:"测试时间已结束"
         }[stats.friend_test.state]}

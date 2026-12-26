@@ -1,5 +1,20 @@
 // Only the fixed test acknowledgement can leave the container.
 const fs = require('node:fs')
+const locks='/run/nap-study/friend-locks/'
+
+function claim(name) {
+  try {
+    fs.writeFileSync(locks+name,'claimed',{flag:'wx',mode:0o600})
+  } catch(e) {
+    throw Error(e.code==='EEXIST'?'duplicate':'lock_failed')
+  }
+}
+
+function probe() {
+  const name='probe-'+require('node:crypto').randomUUID()
+  claim(name)
+  fs.unlinkSync(locks+name)
+}
 const answer = '【客服收发测试】已收到你的测试口令，小号自动回复成功。本次测试结束。'
 
 async function check(action, grant, owner, request, now) {
@@ -12,14 +27,23 @@ async function check(action, grant, owner, request, now) {
   if (!list.some(f=>!f.bot && !f.is_bot && String(f.user_id)===peer)) throw Error('not_friend')
   if (action==='verify') return 'verified'
   if (Date.now()/1000>=until) throw Error('expired')
-  const lock='/run/nap-study/ack-'+code
-  fs.writeFileSync(lock,'claimed',{flag:'wx',mode:0o600})
-  const res=await request('send_private_msg',{user_id:Number(peer),message:[{type:'text',data:{text:answer}}]})
+  claim('ack-'+code)
+  let res
+  try {
+    res=await request('send_private_msg',{user_id:Number(peer),message:[{type:'text',data:{text:answer}}]})
+  } catch(e) {
+    throw Error(/^api_-?\d+$/.test(e.message)?'rejected':'unknown')
+  }
   if(!res || !/^-?[1-9]\d*$/.test(String(res.message_id))) throw Error('unknown')
-  return 'acknowledged'
+  return 'acknowledged:'+String(res.message_id)
 }
 
 async function main() {
+  if(process.argv[2]==='probe'){
+    probe()
+    console.log('writable')
+    return
+  }
   const cfg=fs.readFileSync('/run/nap-study/napuketto.toml','utf8')
   const owner=cfg.match(/^qq = "(\d+)"/m)[1]
   const token=cfg.match(/^token = "([a-f0-9]{64})"/m)[1]
@@ -42,6 +66,6 @@ async function main() {
 }
 module.exports={check}
 if(require.main===module) main().catch(e=>{
-  console.log(/^(scope|account|not_friend|expired|http_\d+|api_-?\d+)$/.test(e.message)?e.message:'unknown')
+  console.log(/^(scope|account|not_friend|expired|duplicate|lock_failed|rejected|unknown)$/.test(e.message)?e.message:'preflight_failed')
   process.exitCode=1
 })

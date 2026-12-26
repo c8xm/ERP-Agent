@@ -29,7 +29,28 @@ test('only one fixed acknowledgement to the verified friend', async t=>{
   await assert.rejects(check('send_group_msg',grant,grant.account,mock,now))
   assert.equal(await check('verify',grant,grant.account,mock,now),'verified')
   assert.equal(attempts,0)
-  assert.equal(await check('ack',grant,grant.account,mock,now),'acknowledged')
+  assert.equal(await check('ack',grant,grant.account,mock,now),'acknowledged:1212')
   await assert.rejects(check('ack',grant,grant.account,mock,now))
   assert.equal(attempts,1)
+})
+
+test('permission failure occurs before sending, missing receipt never means success',async t=>{
+  const now=Math.floor(Date.now()/1000)
+  const grant={account:'100001',peer:'200002',code:'ABCDEF',start:now-1,until:now+60}
+  let blocked=true, sends=0
+  t.mock.method(fs,'writeFileSync',file=>{
+    assert.match(file,/friend-locks\/ack-ABCDEF$/)
+    if(blocked)throw Object.assign(Error(),{code:'EACCES'})
+  })
+  async function mock(action){
+    if(action==='get_login_info')return {user_id:100001}
+    if(action==='get_friend_list')return [{user_id:200002}]
+    sends++
+    return {}
+  }
+  await assert.rejects(check('ack',grant,grant.account,mock,now),/lock_failed/)
+  assert.equal(sends,0)
+  blocked=false
+  await assert.rejects(check('ack',grant,grant.account,mock,now),/unknown/)
+  assert.equal(sends,1)
 })
