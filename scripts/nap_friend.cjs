@@ -28,7 +28,16 @@ async function check(action, grant, owner, request, now, document) {
       !/^[A-Z]{6}$/.test(code) || !Number.isSafeInteger(start) || !Number.isSafeInteger(until) ||
       until-start>1800 || now<start || now>=until || !allowed.includes(action)) throw Error('scope')
   let text=answer
-  if(action.startsWith('answer')){
+  if(context && grant.memory===true && action.startsWith('answer') && document?.startsWith('case:')){
+    const prompts={
+      'case:fault':'机型记下了，具体遇到了什么现象？',
+      'case:model':'了解了，请问是哪款掌机？',
+      'case:steps':'机型和现象都记下了。之前试过哪些排查步骤？没试过也没关系。',
+      'case:noted':'已记下机型、现象和排查情况，后续不用重复描述。'
+    }
+    if(!Object.hasOwn(prompts,document))throw Error('scope')
+    text=(action==='answer1'?'您好，我是 KTR 客服助手。':'')+prompts[document]
+  }else if(action.startsWith('answer')){
     const follow=context && ['answer2','answer3'].includes(action)
     let choice
     if(follow && /^[0-9a-f-]{36}:[12]$/.test(document)){

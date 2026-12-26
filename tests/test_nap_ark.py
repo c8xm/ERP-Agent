@@ -81,8 +81,8 @@ async def test_ark_flow(session_factory, db_session, monkeypatch):
         async def complete(self, tenant, client, purpose, system, prompt):
             if purpose == "learning":
                 return prompt
-            assert purpose == "clarification" and prompt == "设备型号和开机时的现象"
-            return "请问您的设备型号和开机时的现象是什么？"
+            assert purpose == "clarification" and prompt == "设备型号"
+            return "请问您的设备型号是什么？"
 
         monkeypatch.setattr(OpenAIProvider, "complete", complete)
     lab = Trial(Scope("100001", "all"), session_factory)
@@ -119,7 +119,9 @@ async def test_ark_flow(session_factory, db_session, monkeypatch):
     turns = (await db_session.scalars(select(ConversationTurn))).all()
     assert len(turns) == 2 and all(t.metadata_json["needs_human"] for t in turns)
     assert any(
-        t.metadata_json.get("draft_source") == "豆包追问" and t.ai_draft.endswith(("？", "?"))
+        t.metadata_json.get("draft_source") == "豆包追问"
+        and t.ai_draft == "了解了，请问是哪款掌机？"
+        and t.metadata_json["case_summary"] == "黑屏"
         for t in turns
     )
     assert not await db_session.scalar(select(ReplyDraft).where(ReplyDraft.receipt.is_not(None)))

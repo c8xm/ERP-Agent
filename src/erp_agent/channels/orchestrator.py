@@ -158,18 +158,48 @@ class ChannelOrchestrator:
                 if policy.decision == "ignore":
                     return InboundHandlingResult(status="collected")
             erp = self._erp_factory(session)
+            from erp_agent.channels import case_memory
+            from erp_agent.llm import OpenAIProvider
+
+            case = {}
+            case_reply = None
+            if (
+                agg.tenant_id == "nap-trial"
+                and get_settings().trial_doubao
+                and agg.adapter_name == "onebot_v11"
+                and not agg.is_group
+            ):
+                case = await case_memory.recall(session, agg, agg.merged_text)
+                if (
+                    case
+                    and case_memory.facts(agg.merged_text)[1]
+                    and not sensitive(agg.merged_text)
+                ):
+                    case_reply = await case_memory.confirm(
+                        session,
+                        OpenAIProvider(session, get_settings()),
+                        case,
+                        agg.merged_text,
+                        agg.external_user_id,
+                    )
             agent = CSAgent(
                 tenant_id=agg.tenant_id,
                 erp=erp,
                 session=session,
                 llm=self._llm,
+                private_case=case,
                 private_draft=(
                     agg.adapter_name == "qq_uia"
                     or (get_settings().trial_doubao and agg.tenant_id == "nap-trial")
                 )
                 and not agg.is_group,
             )
-            if policy and policy.decision == "match":
+            if case_reply:
+                state = {
+                    "reply_text": case_memory.REPLIES[case_reply],
+                    "draft_source": "豆包复核 · 故障登记",
+                }
+            elif policy and policy.decision == "match":
                 state = {
                     "reply_text": policy.answer,
                     "draft_source": "已审核问答原文",
@@ -212,6 +242,14 @@ class ChannelOrchestrator:
                 elif status == "sending":
                     status = "draft"
             reason, reply_text = specialist_draft(agg, state, status, score, reply_text)
+            if case and status != "sending":
+                if case_reply:
+                    reply_text = case_memory.REPLIES[case_reply]
+                elif state.get("draft_source") == "豆包追问" and status != "handoff":
+                    reply_text = case_memory.REPLIES[case_memory.missing(case)]
+                elif reason or "请在当前私聊中说明掌机型号" in reply_text:
+                    reason = reason or "已有排查记录，需人工核实"
+                    reply_text = "已记录您提供的情况，需要人工客服进一步核实。"
             if status == "sending":
                 # Never automatically forward a generated paraphrase or ERP context.
                 reply_text = redact_pii(state["static_hits"][0]["content"]).redacted_text
@@ -228,6 +266,7 @@ class ChannelOrchestrator:
                 is_human_takeover=False,
                 suppressed_by_silence=False,
                 metadata_json={
+                    "case_summary": case_memory.summary(case),
                     "message_ids": agg.message_ids,
                     "reply_policy": policy.reason if policy else None,
                     "adapter": agg.adapter_name,

@@ -66,8 +66,10 @@ async def test_safe_routing(db_session):
     assert (await route(db, Q.replace("怎么", "如何"), docs, model))[0] is None
 
 
-@pytest.mark.parametrize("context", [False, True])
+@pytest.mark.parametrize("context", [False, True, "memory"])
 async def test_two_replies(db_session, session_factory, monkeypatch, tmp_path, context):
+    memory = context == "memory"
+    context = bool(context)
     db = db_session
     cfg = get_settings()
     monkeypatch.setattr(cfg, "default_tenant_id", TENANT)
@@ -95,6 +97,7 @@ async def test_two_replies(db_session, session_factory, monkeypatch, tmp_path, c
         code="ABCDEF",
         mode="smart",
         context=context,
+        memory=memory,
         variants=context,
         answers={key: docs[key]["answer"]},
     )
@@ -132,6 +135,42 @@ async def test_two_replies(db_session, session_factory, monkeypatch, tmp_path, c
         def plain(mid, text, **kw):
             return event(mid, text, message=[dict(type="text", data={"text": text})], **kw)
 
+        if memory:
+            from erp_agent.db.models import ProductCheck
+            from erp_agent.learning.product_focus import scan
+
+            monkeypatch.setattr(cfg, "trial_doubao", True)
+            assert await trial.accept(event(20, "我的掌机是KTR1")) == "smart_answer1_acknowledged"
+            assert send.call_args.args[-1] == "case:fault"
+            assert await trial.accept(plain(21, "开机后黑屏")) == "smart_answer2_acknowledged"
+            assert send.call_args.args[-1] == "case:steps"
+            assert await trial.accept(plain(22, "我已经重启过了")) == "smart_answer3_acknowledged"
+            assert send.call_args.args[-1] == "case:noted"
+            assert "KTR1" in model.call_args.args[-1] and "黑屏" in model.call_args.args[-1]
+            assert "200002" not in model.call_args.args[-1]
+            assert (
+                await trial.accept(plain(23, "还是不行，怎么办？")) == "smart_handoff_acknowledged"
+            )
+            assert await trial.accept(plain(24, "我的掌机是KTPocket", user_id=300003)) == "buffered"
+            await trial.flow.flush_pending()
+            assert send.call_count == 4
+            turns = (
+                await db.scalars(select(ConversationTurn).order_by(ConversationTurn.created_at))
+            ).all()
+            assert turns[-2].metadata_json["case_summary"] == "KTR1 · 黑屏 · 排查记录：重启"
+            assert turns[-2].metadata_json["needs_human"]
+            assert turns[-1].metadata_json["case_summary"] == "KTPocket"
+            assert turns[-1].final_reply is None
+            model.return_value = "[]"
+            for _ in range(5):
+                if not await scan(db, cfg):
+                    break
+            assert (
+                "KTR1 出现黑屏，如何排查？"
+                in (await db.scalars(select(ProductCheck.question))).all()
+            )
+            assert len(await catalog(db)) == 1
+            return
         assert await trial.accept(plain(7, "在哪说？")) == "buffered"
         await trial.flow.flush_pending()
         assert await trial.accept(event(8, query)) == "smart_answer1_acknowledged"
@@ -158,6 +197,7 @@ async def test_two_replies(db_session, session_factory, monkeypatch, tmp_path, c
         assert send.call_args.args[-1] == key + ":2"
         assert await trial.accept(plain(13, "那你们几点下班？")) == "smart_handoff_acknowledged"
         assert await trial.accept(plain(14, query)) == "buffered"
+        await trial.flow.flush_pending()
         assert gate.status()["state"] == "ended"
         assert send.call_count == 4
         turns = (

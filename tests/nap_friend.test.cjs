@@ -3,6 +3,25 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const {check} = require('../scripts/nap_friend.cjs')
 
+test('memory scope can only send the fixed case prompts',async t=>{
+  const now=Math.floor(Date.now()/1000)
+  const grant={account:'100001',peer:'200002',code:'ABCDEF',start:now-1,until:now+600,mode:'smart',variants:true,context:true,memory:true}
+  const sent=[]
+  t.mock.method(fs,'writeFileSync',()=>{})
+  async function mock(action,params){
+    if(action==='get_login_info')return {user_id:100001}
+    if(action==='get_friend_list')return [{user_id:200002}]
+    assert.equal(params.user_id,200002)
+    sent.push(params.message[0].data.text)
+    return {message_id:sent.length}
+  }
+  await assert.rejects(check('answer1',grant,grant.account,mock,now,'case:unsafe'))
+  await assert.rejects(check('answer1',{...grant,memory:false},grant.account,mock,now,'case:model'))
+  for(const [i,kind] of ['fault','steps','noted'].entries())
+    await check('answer'+(i+1),grant,grant.account,mock,now,'case:'+kind)
+  assert.deepEqual(sent,['您好，我是 KTR 客服助手。机型记下了，具体遇到了什么现象？','机型和现象都记下了。之前试过哪些排查步骤？没试过也没关系。','已记下机型、现象和排查情况，后续不用重复描述。'])
+})
+
 test('context replies only select fixed supported text and stop introducing',async t=>{
   const now=Math.floor(Date.now()/1000),key='12345678-1234-1234-1234-123456789012'
   const grant={account:'100001',peer:'200002',code:'ABCDEF',start:now-1,until:now+600,mode:'smart',

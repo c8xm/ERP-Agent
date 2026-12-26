@@ -15,12 +15,16 @@ from erp_agent.core.config import get_settings
 from erp_agent.db.session import get_session_factory
 
 
-async def arm(*, variants=False, context=False):
+async def arm(*, variants=False, context=False, memory=False):
     folder = LAB / "friend-test"
     path = folder / "grant.json"
     old = json.loads(path.read_text(encoding="utf8"))
     now = int(time.time())
-    if context:
+    if memory:
+        if not old.get("context") or not old.get("variants") or old.get("memory"):
+            raise ValueError("Requires completed context test")
+        context = variants = True
+    elif context:
         if not old.get("variants") or old.get("context"):
             raise ValueError("Requires completed variant test")
         variants = True
@@ -63,6 +67,7 @@ async def arm(*, variants=False, context=False):
         mode="smart",
         variants=variants,
         context=context,
+        memory=memory,
         start=now,
         until=now + 1800,
         answers={key: item["answer"] for key, item in docs.items()},
@@ -80,4 +85,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--variants", action="store_true")
     parser.add_argument("--context", action="store_true")
+    parser.add_argument("--memory", action="store_true")
     asyncio.run(arm(**vars(parser.parse_args())))

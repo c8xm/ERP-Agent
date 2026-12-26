@@ -41,6 +41,7 @@ async def drafts(
         dict(
             id=t.id,
             question=t.user_message,
+            case_summary=t.metadata_json.get("case_summary"),
             answer=t.final_reply or t.ai_draft,
             conversation=t.conversation_id,
             adapter=d.adapter,

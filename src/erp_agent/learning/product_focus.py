@@ -7,6 +7,7 @@ import re
 
 from sqlalchemy import exists, select
 
+from erp_agent.channels.case_memory import facts, merge
 from erp_agent.db.base import utcnow
 from erp_agent.db.models import GroupInsight, ProductCheck, RawMessage
 from erp_agent.db.session import get_session_factory
@@ -112,7 +113,7 @@ async def scan(db, cfg, model=None):
             | (RawMessage.role.in_(list(TRUST)) & (GroupInsight.tenant_id == TENANT)),
             ~exists().where(ProductCheck.id == RawMessage.id),
         )
-        .order_by(RawMessage.sent_at, RawMessage.id)
+        .order_by(RawMessage.sent_at, RawMessage.created_at, RawMessage.id)
     )
     first = (await db.execute(query.limit(1))).first()
     if not first:
@@ -137,8 +138,33 @@ async def scan(db, cfg, model=None):
         if not raw:
             return -1
         questions = extract(raw, valid)
+    case = {}
+    if private:
+        prior = (
+            await db.scalars(
+                select(RawMessage.body)
+                .where(
+                    RawMessage.tenant_id == TENANT,
+                    RawMessage.conversation_key == group,
+                    RawMessage.role == "customer",
+                    RawMessage.sender_key == first[0].sender_key,
+                    RawMessage.sent_at < first[0].sent_at,
+                    RawMessage.expires_at > utcnow(),
+                )
+                .order_by(RawMessage.sent_at.desc())
+                .limit(100)
+            )
+        ).all()
+        for body in reversed(prior):
+            case = merge(case, facts(body)[0])
     for r, insight in batch:
         title, product = questions.get(r.id, ("", ""))
+        if private and r.sender_key == first[0].sender_key:
+            delta, _ = facts(r.body)
+            case = merge(case, delta)
+            if delta.get("fault") and case.get("model") and not OTHER.search(r.body):
+                product = case["model"]
+                title = f"{product} 出现{case['fault']}，如何排查？"
         if not title and insight and insight.kind == "Q":
             evidence = clean(r.body)
             if BRAND.search(evidence) and relevant(evidence):

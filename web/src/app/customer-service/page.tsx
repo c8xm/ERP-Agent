@@ -8,7 +8,7 @@ import ArkHealth from "./ArkHealth";
 import ReplyPreview from "./ReplyPreview";
 import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from "lucide-react";
 
-type Row = { id:string; question:string; answer:string; status:string; score?:number; draft_source?:string;
+type Row = { id:string; question:string; answer:string; status:string; score?:number; draft_source?:string; case_summary?:string;
   reply_policy?:string;
   needs_human?:boolean; human_reason?:string; qq_number?:string; qq_label?:string; created_at?:string;
   confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[] };
@@ -253,6 +253,10 @@ export default function CustomerService(){
           {row.needs_human&&<span className="block truncate mt-1 text-sm text-amber-900">{row.qq_label||"待核实名称"} · {row.qq_number||"号码未提供"}</span>}
           <span className="block truncate mt-1 text-sm font-medium">{row.question}</span></button>)}</aside>
       {focus?<div className="p-5 md:p-7 space-y-4 min-w-0">
+        {trial&&focus.case_summary&&<div className="rounded-xl p-4 bg-teal-50 text-teal-950 break-words">
+          <strong>客户自述 · 待核实</strong><p>{focus.case_summary}</p>
+          <p className="text-xs mt-1">已尝试的步骤仅供跟进，不能作为解决方案入库。</p>
+        </div>}
         {focus.needs_human&&<div className="rounded-xl p-4 bg-amber-50 text-amber-950 break-words">
           <strong>{focus.human_reason} · {focus.qq_label||"昵称未提供"}</strong>
           <p className="text-sm my-2">QQ 号 {focus.qq_number||"渠道未提供"} · {focus.adapter==="qq_uia"?"按人工绑定号码跟进":"按消息来源跟进"}</p>

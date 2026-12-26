@@ -10,6 +10,7 @@ from difflib import SequenceMatcher
 
 from sqlalchemy import select
 
+from erp_agent.channels import case_memory
 from erp_agent.channels.approved_reply import blocked, normalized, published, qualified
 from erp_agent.channels.delivery_policy import muted
 from erp_agent.core.config import get_settings
@@ -148,12 +149,14 @@ async def previous_turn(db, msg, grant):
         if (
             draft.status == "replied"
             and draft.receipt
-            and len(draft.evidence or []) == 1
+            and (
+                len(draft.evidence or []) == 1 or (grant.get("memory") and meta.get("case_prompt"))
+            )
             and meta.get("context_start") == grant["start"]
             and not meta.get("needs_human")
             and 0 <= msg.raw_payload["time"] - meta.get("event_time", 0) <= 300
         ):
-            return draft.evidence[0], scrub(turn.user_message)[:90]
+            return (draft.evidence or [None])[0], scrub(turn.user_message)[:90]
     return None
 
 
@@ -223,7 +226,14 @@ async def respond(gate, db, msg, grant, question, provider=None, *, prefixed=Tru
     docs = {k: v for k, v in docs.items() if grant.get("answers", {}).get(k) == v["answer"]}
     model = provider or OpenAIProvider(db, get_settings())
     choice = None
-    if previous and previous[0] not in docs:
+    case = await case_memory.recall(db, msg, question) if grant.get("memory") else {}
+    prompt = None
+    if case and case_memory.facts(question)[1] and not blocked(question):
+        prompt = await case_memory.confirm(db, model, case, question, msg.external_user_id)
+        key, source, score = None, ("豆包复核 · 故障登记" if prompt else "故障信息需人工核实"), 0.0
+    elif previous and previous[0] is None and not contact(question):
+        key, source, score = None, "故障追问缺少可靠依据", 0.0
+    elif previous and previous[0] and previous[0] not in docs:
         key, source, score = None, "知识已变更", 0.0
     elif previous and not contact(question):
         prior, prior_question = previous
@@ -238,9 +248,21 @@ async def respond(gate, db, msg, grant, question, provider=None, *, prefixed=Tru
         key, source, score = await route(db, question, docs, model)
     if key and (await catalog(db)).get(key) != docs[key]:
         key, source = None, "知识已更新，需重新核实"
-    kind = next((s for s in slots if not marker(s).exists()), None) if key else "handoff"
+    if case and key and docs[key]["answer"].startswith(GREETING + SUPPORT) and choice != "1":
+        prompt = case_memory.missing(case)
+    if prompt and await case_memory.asked(db, msg, prompt, grant["start"]):
+        prompt, key, source, score = None, None, "已询问过该项，需人工跟进", 0.0
+    kind = next((s for s in slots if not marker(s).exists()), None) if key or prompt else "handoff"
     if not kind:
-        return "test_duplicate"
+        if not grant.get("memory"):
+            return "test_duplicate"
+        kind, key, prompt, source, score = (
+            "handoff",
+            None,
+            None,
+            "本轮登记已满，需人工继续跟进",
+            0.0,
+        )
     answer = docs[key]["answer"] if key else HUMAN
     document = key or "-"
     if previous:
@@ -250,6 +272,9 @@ async def respond(gate, db, msg, grant, question, provider=None, *, prefixed=Tru
             document = key + ":" + choice
         elif not key:
             document = "follow"
+    if prompt:
+        document = "case:" + prompt
+        answer = ("" if previous else GREETING) + case_memory.REPLIES[prompt]
     path = marker(kind)
     if path.exists():
         return "test_duplicate"
@@ -265,12 +290,14 @@ async def respond(gate, db, msg, grant, question, provider=None, *, prefixed=Tru
         user_message=scrub(question),
         ai_draft=answer,
         metadata_json=dict(
+            case_summary=case_memory.summary(case),
+            case_prompt=prompt,
             context_start=grant["start"] if context else None,
             event_time=msg.raw_payload["time"],
             adapter="onebot_v11",
             message_ids=[msg.external_message_id],
-            needs_human=not key,
-            human_reason=None if key else source,
+            needs_human=kind == "handoff",
+            human_reason=source if kind == "handoff" else None,
             qq_label=scrub(msg.sender_name or "")[:80],
             draft_source=source,
             reply_policy="单好友测试 · " + source,

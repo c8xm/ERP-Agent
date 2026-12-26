@@ -57,12 +57,14 @@ class CSAgent:
         session: AsyncSession,
         llm: Any | None = None,
         private_draft: bool = False,
+        private_case: dict | None = None,
     ) -> None:
         self._tenant_id = tenant_id
         self._erp = erp
         self._toolbox = ERPMCPToolbox(tenant_id=tenant_id, erp=erp, session=session)
         self._llm = llm
         self._private_draft = private_draft
+        self._private_case = private_case if private_draft else None
         self._session = session
         self._graph = self._build_graph()
 
@@ -211,6 +213,14 @@ class CSAgent:
             (label for pat, label in topics.items() if re.search(pat, state["user_text"])),
             "掌机型号和具体需求",
         )
+        if self._private_case:
+            from erp_agent.channels.case_memory import missing
+
+            topic = {"model": "设备型号", "fault": "具体故障现象", "steps": "已尝试的排查步骤"}.get(
+                missing(self._private_case)
+            )
+            if not topic:
+                return {"reply_text": "已记录您提供的情况，需要人工客服进一步核实。"}
         fallback = f"您好，方便说一下{topic}吗？"
         cfg = get_settings()
         if cfg.llm_api_key:
