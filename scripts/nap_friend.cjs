@@ -22,16 +22,30 @@ async function check(action, grant, owner, request, now, document) {
   const smart=grant.mode==='smart'
   const allowed=smart?['verify','answer','handoff']:['verify','ack']
   if(smart && grant.variants===true)allowed.splice(1,1,'answer1','answer2','answer3','invite')
+  const context=smart && grant.context===true && grant.variants===true
+  if(context && action==='invite')throw Error('scope')
   if (owner!==account || peer===owner || typeof peer!=='string' || !/^[1-9]\d{4,11}$/.test(peer) ||
       !/^[A-Z]{6}$/.test(code) || !Number.isSafeInteger(start) || !Number.isSafeInteger(until) ||
       until-start>1800 || now<start || now>=until || !allowed.includes(action)) throw Error('scope')
   let text=answer
   if(action.startsWith('answer')){
+    const follow=context && ['answer2','answer3'].includes(action)
+    let choice
+    if(follow && /^[0-9a-f-]{36}:[12]$/.test(document)){
+      choice=document.slice(-1)
+      document=document.slice(0,-2)
+    }
     if(!/^[0-9a-f-]{36}$/.test(document) || !Object.hasOwn(grant.answers,document))throw Error('scope')
     text=grant.answers[document]
     if(typeof text!=='string'||!text.startsWith('您好，我是 KTR 客服助手。')||text.length>560)throw Error('scope')
+    if(follow)text=text.slice('您好，我是 KTR 客服助手。'.length)
+    if(choice){
+      if(!text.startsWith('请在当前私聊中说明掌机型号和遇到的问题，客服会进一步核实。'))throw Error('scope')
+      text=choice==='1'?'就在当前私聊里说明就可以。':'请告诉我掌机型号和遇到的问题，客服会进一步核实。'
+    }
   }
   if(action==='handoff')text='您好，我是 KTR 客服助手。这个问题需要进一步核实，已转交人工客服。请勿发送密码或验证码。'
+  if(context && action==='handoff' && document==='follow')text=text.slice('您好，我是 KTR 客服助手。'.length)
   if(action==='invite'){
     const end=new Date((until+8*3600)*1000).toISOString().slice(11,16)
     const questions=['KTR掌机有问题，怎样找真人客服？','我的KTR掌机遇到麻烦了，哪里能联络客服？','请问KTR掌机出问题如何咨询人工服务？','KTR客服几点下班？']

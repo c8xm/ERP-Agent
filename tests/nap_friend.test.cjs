@@ -3,6 +3,25 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const {check} = require('../scripts/nap_friend.cjs')
 
+test('context replies only select fixed supported text and stop introducing',async t=>{
+  const now=Math.floor(Date.now()/1000),key='12345678-1234-1234-1234-123456789012'
+  const grant={account:'100001',peer:'200002',code:'ABCDEF',start:now-1,until:now+600,mode:'smart',
+    variants:true,context:true,answers:{[key]:'您好，我是 KTR 客服助手。请在当前私聊中说明掌机型号和遇到的问题，客服会进一步核实。'}}
+  const sent=[]
+  t.mock.method(fs,'writeFileSync',()=>{})
+  async function mock(action,params){
+    if(action==='get_login_info')return {user_id:100001}
+    if(action==='get_friend_list')return [{user_id:200002}]
+    sent.push(params.message[0].data.text)
+    return {message_id:sent.length}
+  }
+  for(const [action,doc] of [['invite',key],['answer1',key+':1'],['answer2',key+':3']])
+    await assert.rejects(check(action,grant,grant.account,mock,now,doc))
+  for(const [action,doc] of [['answer1',key],['answer2',key+':1'],['answer3',key+':2'],['handoff','follow']])
+    await check(action,grant,grant.account,mock,now,doc)
+  assert.deepEqual(sent,[grant.answers[key],'就在当前私聊里说明就可以。','请告诉我掌机型号和遇到的问题，客服会进一步核实。','这个问题需要进一步核实，已转交人工客服。请勿发送密码或验证码。'])
+})
+
 test('variant scope permits one fixed invitation, three answer slots and one escalation',async t=>{
   const now=Math.floor(Date.now()/1000),key='12345678-1234-1234-1234-123456789012'
   const grant={account:'100001',peer:'200002',code:'ABCDEF',start:now-1,until:now+600,mode:'smart',

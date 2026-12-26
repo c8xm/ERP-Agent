@@ -68,7 +68,12 @@ class FriendTest:
                             else status
                         )
                 return dict(
-                    state="smart" if state == "armed" and len(results) < len(slots) else "ended",
+                    state="smart"
+                    if state == "armed"
+                    and len(results) < len(slots)
+                    and not (grant.get("context") and "handoff" in results)
+                    else "ended",
+                    context=bool(grant.get("context")),
                     variants=grant.get("variants") is True,
                     results=results,
                     peer=grant["peer"][-4:],
@@ -180,11 +185,19 @@ class FriendTest:
                 from erp_agent.channels.smart_friend import respond
 
                 prefix = "测试" + code + " "
-                if not text.startswith(prefix) or not text[len(prefix) :].strip():
+                if text.startswith(prefix):
+                    question = text[len(prefix) :].strip()
+                elif grant.get("context") and not text.startswith("测试"):
+                    question = text
+                else:
+                    return None
+                if not question:
                     return None
                 if await muted(db, msg):
                     return "silenced"
-                return await respond(self, db, msg, grant, text[len(prefix) :].strip())
+                return await respond(
+                    self, db, msg, grant, question, prefixed=text.startswith(prefix)
+                )
             if text != "测试" + code:
                 return None
             if await muted(db, msg):

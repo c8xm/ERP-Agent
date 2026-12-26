@@ -15,12 +15,16 @@ from erp_agent.core.config import get_settings
 from erp_agent.db.session import get_session_factory
 
 
-async def arm(*, variants=False):
+async def arm(*, variants=False, context=False):
     folder = LAB / "friend-test"
     path = folder / "grant.json"
     old = json.loads(path.read_text(encoding="utf8"))
     now = int(time.time())
-    if old.get("mode") == "smart" and (not variants or old.get("variants")):
+    if context:
+        if not old.get("variants") or old.get("context"):
+            raise ValueError("Requires completed variant test")
+        variants = True
+    elif old.get("mode") == "smart" and (not variants or old.get("variants")):
         raise ValueError("Already armed. Do not replay.")
     if old["account"] != configuration().account or (not variants and now < old["until"]):
         raise ValueError("Check trial account or prior expiry")
@@ -29,6 +33,8 @@ async def arm(*, variants=False):
     if variants and old.get("mode") != "smart":
         raise ValueError("Requires completed smart trial")
     prior = ("-answer", "-handoff") if variants else ("",)
+    if context:
+        prior = ("-answer1", "-answer2", "-answer3", "-handoff")
     if not all(
         re.fullmatch(
             r"acknowledged:-?[1-9]\d*", (folder / (old["code"] + suffix + ".result")).read_text()
@@ -56,6 +62,7 @@ async def arm(*, variants=False):
         code=code,
         mode="smart",
         variants=variants,
+        context=context,
         start=now,
         until=now + 1800,
         answers={key: item["answer"] for key, item in docs.items()},
@@ -72,4 +79,5 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--variants", action="store_true")
-    asyncio.run(arm(variants=parser.parse_args().variants))
+    parser.add_argument("--context", action="store_true")
+    asyncio.run(arm(**vars(parser.parse_args())))

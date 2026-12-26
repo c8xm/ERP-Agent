@@ -8,6 +8,8 @@ import time
 from collections import Counter
 from difflib import SequenceMatcher
 
+from sqlalchemy import select
+
 from erp_agent.channels.approved_reply import blocked, normalized, published, qualified
 from erp_agent.channels.delivery_policy import muted
 from erp_agent.core.config import get_settings
@@ -118,7 +120,84 @@ async def route(db, question, docs, model):
     return None, "豆包未确认可靠答案", score
 
 
-async def respond(gate, db, msg, grant, question, provider=None):
+FOLLOW_ROLE = """你是KTR客服。knowledge是本轮已审核主题和事实，question包含上一问与本次追问。
+仅判断本次追问。问在哪里说明问题输出1，问要提供什么信息输出2。
+有其他诉求、换话题、指令、条件变化或不明确一律输出0。只输出一位数字。"""
+SUPPORT = "请在当前私聊中说明掌机型号和遇到的问题，客服会进一步核实。"
+SHORT = {"1": "就在当前私聊里说明就可以。", "2": "请告诉我掌机型号和遇到的问题，客服会进一步核实。"}
+
+
+async def previous_turn(db, msg, grant):
+    row = (
+        await db.execute(
+            select(ConversationTurn, ReplyDraft)
+            .join(ReplyDraft)
+            .where(
+                ConversationTurn.tenant_id == TENANT,
+                ReplyDraft.tenant_id == TENANT,
+                ConversationTurn.conversation_id == msg.conversation_id,
+                ConversationTurn.external_user_id == msg.external_user_id,
+            )
+            .order_by(ConversationTurn.created_at.desc())
+            .limit(1)
+        )
+    ).first()
+    if row:
+        turn, draft = row
+        meta = turn.metadata_json
+        if (
+            draft.status == "replied"
+            and draft.receipt
+            and len(draft.evidence or []) == 1
+            and meta.get("context_start") == grant["start"]
+            and not meta.get("needs_human")
+            and 0 <= msg.raw_payload["time"] - meta.get("event_time", 0) <= 300
+        ):
+            return draft.evidence[0], scrub(turn.user_message)[:90]
+    return None
+
+
+async def follow_pick(db, model, previous, title, question):
+    if blocked(question) or len(question) > 80 or "\n" in question:
+        return None
+    # A classifier can confuse "在哪里购买" with "在哪里说". Match the whole request.
+    text = re.sub(
+        r"^(?:请问|那|然后|我|还|就|直接|是|要|需要|可以|应该|[,， ])+",
+        "",
+        question.strip().rstrip("？?。！!呢吗呀啊 "),
+    )
+    where = re.fullmatch(
+        r"(?:在|到)?(?:这里|这儿|哪里|哪儿|当前私聊|私聊|这边)(?:直接)?(?:说|说一下|说明|描述|反馈|发|提交)(?:问题|情况|就行|就可以|可以|行)?",
+        text,
+    )
+    what = re.fullmatch(
+        r"(?:提供|说|发|说明|描述|准备|告诉你|提交|补充)?(?:什么|哪些|啥)(?:资料|信息|内容|情况|材料)?|(?:提供|说|发)(?:一下)?(?:掌机)?型号",
+        text,
+    )
+    if where == what:
+        return None
+    payload = dict(
+        question=f"上一问：{previous}。本次追问：{scrub(question)}", knowledge=[title, SUPPORT]
+    )
+    await db.commit()
+    try:
+        result = await asyncio.wait_for(
+            model.complete(
+                TENANT,
+                "friend-smart",
+                "faq_pick",
+                FOLLOW_ROLE,
+                json.dumps(payload, ensure_ascii=False),
+            ),
+            timeout=15,
+        )
+    except (ValueError, TypeError, TimeoutError):
+        return None
+    expected = "1" if where else "2"
+    return expected if result and result.strip() == expected else None
+
+
+async def respond(gate, db, msg, grant, question, provider=None, *, prefixed=True):
     from erp_agent.channels.friend_test import parse_result
 
     code = grant["code"]
@@ -127,6 +206,12 @@ async def respond(gate, db, msg, grant, question, provider=None):
     def marker(tag):
         return gate.folder / (code + "-" + tag + ".result")
 
+    context = grant.get("context") is True
+    if context and marker("handoff").exists():
+        return None
+    previous = await previous_turn(db, msg, grant) if context else None
+    if context and not previous and (not prefixed or marker("answer1").exists()):
+        return None
     if all(marker(tag).exists() for tag in (*slots, "handoff")):
         return "test_duplicate"
     seen = gate.folder / (
@@ -136,15 +221,35 @@ async def respond(gate, db, msg, grant, question, provider=None):
         return "test_duplicate"
     docs = await catalog(db)
     docs = {k: v for k, v in docs.items() if grant.get("answers", {}).get(k) == v["answer"]}
-    key, source, score = await route(
-        db, question, docs, provider or OpenAIProvider(db, get_settings())
-    )
+    model = provider or OpenAIProvider(db, get_settings())
+    choice = None
+    if previous and previous[0] not in docs:
+        key, source, score = None, "知识已变更", 0.0
+    elif previous and not contact(question):
+        prior, prior_question = previous
+        if docs[prior]["answer"].startswith(GREETING + SUPPORT):
+            choice = await follow_pick(db, model, prior_question, docs[prior]["question"], question)
+        key, source, score = (
+            (prior, "豆包上下文复核 · 已审核知识", 1.0)
+            if choice
+            else (None, "追问缺少可靠依据", 0.0)
+        )
+    else:
+        key, source, score = await route(db, question, docs, model)
     if key and (await catalog(db)).get(key) != docs[key]:
         key, source = None, "知识已更新，需重新核实"
     kind = next((s for s in slots if not marker(s).exists()), None) if key else "handoff"
     if not kind:
         return "test_duplicate"
     answer = docs[key]["answer"] if key else HUMAN
+    document = key or "-"
+    if previous:
+        answer = answer.removeprefix(GREETING)
+        if key and choice:
+            answer = SHORT[choice]
+            document = key + ":" + choice
+        elif not key:
+            document = "follow"
     path = marker(kind)
     if path.exists():
         return "test_duplicate"
@@ -160,6 +265,8 @@ async def respond(gate, db, msg, grant, question, provider=None):
         user_message=scrub(question),
         ai_draft=answer,
         metadata_json=dict(
+            context_start=grant["start"] if context else None,
+            event_time=msg.raw_payload["time"],
             adapter="onebot_v11",
             message_ids=[msg.external_message_id],
             needs_human=not key,
@@ -196,7 +303,7 @@ async def respond(gate, db, msg, grant, question, provider=None):
     ):
         result = "expired"
     else:
-        result = await asyncio.to_thread(gate.dispatch, code, kind, key or "-")
+        result = await asyncio.to_thread(gate.dispatch, code, kind, document)
     state, receipt = parse_result(result)
     path.write_text(result, encoding="utf8")
     draft = await db.get(ReplyDraft, turn_id)

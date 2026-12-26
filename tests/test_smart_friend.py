@@ -2,6 +2,7 @@ import json
 import time
 from unittest.mock import AsyncMock, Mock
 
+import pytest
 from sqlalchemy import select
 
 from erp_agent.api.v1.reviews import Decision, decide
@@ -15,6 +16,26 @@ from erp_agent.llm import OpenAIProvider
 
 Q = "KTR 掌机遇到问题，怎么联系人工客服？"
 A = "请在当前私聊中说明掌机型号和遇到的问题，客服会进一步核实。请勿发送密码或验证码。"
+
+
+async def test_context_scope(db_session):
+    from erp_agent.channels.smart_friend import follow_pick
+
+    model = AsyncMock()
+    model.complete.return_value = "1"
+    for q in (
+        "那在哪里购买？",
+        "在哪里说退款？",
+        "在哪里维修？",
+        "这里说就行吗，还有价格呢？",
+        "几点下班？",
+        "那是什么型号？",
+    ):
+        assert await follow_pick(db_session, model, Q, Q, q) is None
+    model.complete.assert_not_called()
+    assert await follow_pick(db_session, model, Q, Q, "那要提供什么？") is None
+    model.complete.return_value = None
+    assert await follow_pick(db_session, model, Q, Q, "那在这里说就行吗？") is None
 
 
 async def test_safe_routing(db_session):
@@ -45,7 +66,8 @@ async def test_safe_routing(db_session):
     assert (await route(db, Q.replace("怎么", "如何"), docs, model))[0] is None
 
 
-async def test_two_replies(db_session, session_factory, monkeypatch, tmp_path):
+@pytest.mark.parametrize("context", [False, True])
+async def test_two_replies(db_session, session_factory, monkeypatch, tmp_path, context):
     db = db_session
     cfg = get_settings()
     monkeypatch.setattr(cfg, "default_tenant_id", TENANT)
@@ -72,6 +94,8 @@ async def test_two_replies(db_session, session_factory, monkeypatch, tmp_path):
         until=now + 300,
         code="ABCDEF",
         mode="smart",
+        context=context,
+        variants=context,
         answers={key: docs[key]["answer"]},
     )
     (gate.folder / "grant.json").write_text(json.dumps(grant))
@@ -102,6 +126,55 @@ async def test_two_replies(db_session, session_factory, monkeypatch, tmp_path):
     await trial.flow.flush_pending()
     send.assert_not_called()
     query = "KTR掌机有问题，怎样找真人客服？"
+    if context:
+        send.side_effect = [f"acknowledged:{n}" for n in range(41, 45)]
+
+        def plain(mid, text, **kw):
+            return event(mid, text, message=[dict(type="text", data={"text": text})], **kw)
+
+        assert await trial.accept(plain(7, "在哪说？")) == "buffered"
+        await trial.flow.flush_pending()
+        assert await trial.accept(event(8, query)) == "smart_answer1_acknowledged"
+        from types import SimpleNamespace
+
+        from erp_agent.channels.smart_friend import previous_turn
+
+        probe = SimpleNamespace(
+            conversation_id="lab-100001-private:200002",
+            external_user_id="200002",
+            raw_payload={"time": now + 301},
+        )
+        assert await previous_turn(db, probe, grant) is None
+        probe.raw_payload["time"] = now
+        assert await previous_turn(db, probe, dict(grant, start=now - 10)) is None
+        assert await previous_turn(db, probe, grant)
+        assert await trial.accept(plain(9, "那在这里说就行吗？")) == "smart_answer2_acknowledged"
+        assert "真人客服" in model.call_args.args[4]
+        assert send.call_args.args[-1] == key + ":1"
+        assert await trial.accept(plain(10, "那在这里说就行吗？")) == "test_duplicate"
+        assert await trial.accept(plain(11, "那要提供什么？", user_id=300003)) == "buffered"
+        model.return_value = "2"
+        assert await trial.accept(plain(12, "那要提供什么？")) == "smart_answer3_acknowledged"
+        assert send.call_args.args[-1] == key + ":2"
+        assert await trial.accept(plain(13, "那你们几点下班？")) == "smart_handoff_acknowledged"
+        assert await trial.accept(plain(14, query)) == "buffered"
+        assert gate.status()["state"] == "ended"
+        assert send.call_count == 4
+        turns = (
+            await db.scalars(
+                select(ConversationTurn)
+                .where(ConversationTurn.final_reply.is_not(None))
+                .order_by(ConversationTurn.created_at)
+            )
+        ).all()
+        assert [t.final_reply for t in turns] == [
+            docs[key]["answer"],
+            "就在当前私聊里说明就可以。",
+            "请告诉我掌机型号和遇到的问题，客服会进一步核实。",
+            HUMAN.split("。", 1)[1],
+        ]
+        assert turns[-1].metadata_json["needs_human"]
+        return
     assert await trial.accept(event(3, query)) == "smart_answer_acknowledged"
     assert model.call_args.args[3] == ROLE
     assert "ABCDEF" not in model.call_args.args[4] and "200002" not in model.call_args.args[4]

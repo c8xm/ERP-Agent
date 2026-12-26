@@ -13,7 +13,7 @@ type Row = { id:string; question:string; answer:string; status:string; score?:nu
   needs_human?:boolean; human_reason?:string; qq_number?:string; qq_label?:string; created_at?:string;
   confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[] };
 type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number; trial_doubao?:boolean;
-  friend_test?:{state:string;peer:string;until:number;variants?:boolean;receipt?:string|null;results?:Record<string,string>}|null;
+  friend_test?:{state:string;peer:string;until:number;context?:boolean;variants?:boolean;receipt?:string|null;results?:Record<string,string>}|null;
   documents:number; unanswered:[string,number][]; tokens:number; cost:number|null };
 type Version = {id:string; version:number; item:string; reviewer:string; created_at:string};
 type Watch = {state:string; view:string|null; bound:boolean; result:string|null;
@@ -149,7 +149,7 @@ export default function CustomerService(){
       {trial&&<p className="w-full text-sm text-teal-800">群聊只学习，普通私聊只生成草稿。群友回答需审核后才能使用。</p>}
       {trial&&stats?.friend_test&&<p role="status" className="w-full rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
         好友尾号 {stats.friend_test.peer} · {{
-          smart:(stats.friend_test.variants?"语义测试中，最多三次知识回答和一次转人工，截止 ":"客服测试中，知识回答和转人工各限一次，截止 ")+new Date(stats.friend_test.until*1000).toLocaleTimeString("zh-CN"),
+          smart:(stats.friend_test.context?"连续追问测试中，5 分钟内可直接追问，转人工即停止，截止 ":stats.friend_test.variants?"语义测试中，最多三次知识回答和一次转人工，截止 ":"客服测试中，知识回答和转人工各限一次，截止 ")+new Date(stats.friend_test.until*1000).toLocaleTimeString("zh-CN"),
           ended:"本轮客服测试已结束",
           armed:"仅匹配测试口令后回复一次，截止 "+new Date(stats.friend_test.until*1000).toLocaleTimeString("zh-CN"),
           claimed:"已锁定本次测试，等待回执，不会重复发送",
