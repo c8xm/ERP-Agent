@@ -105,6 +105,16 @@ def published(tenant):
     )
 
 
+def qualified(doc):
+    return (
+        not re.search("固件|刷机", doc.content + doc.title)
+        and not blocked(doc.title)
+        and not blocked(doc.content.removesuffix("请勿发送密码或验证码。"))
+        and len(doc.content) <= 500
+        and reusable(doc.title, doc.content)
+    )
+
+
 async def plan(db, tenant, text, *, group=False, mentioned=False, plain=True):
     if group and not mentioned:
         return Plan("ignore", "群聊未单独 @ 小号，仅参与学习")
@@ -125,10 +135,6 @@ async def plan(db, tenant, text, *, group=False, mentioned=False, plain=True):
     doc = matches[0]
     if re.search("固件|刷机", doc.content):
         return Plan("draft", "答案涉及固件或刷机，仅提供草稿")
-    if (
-        blocked(doc.content.removesuffix("请勿发送密码或验证码。"))
-        or len(doc.content) > 500
-        or not reusable(doc.title, doc.content)
-    ):
+    if not qualified(doc):
         return Plan("human", "答案不适合直接发送，需人工确认")
     return Plan("match", "唯一命中已审核问答", doc.content, doc.id)

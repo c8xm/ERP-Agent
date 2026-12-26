@@ -15,19 +15,25 @@ from erp_agent.core.config import get_settings
 from erp_agent.db.session import get_session_factory
 
 
-async def arm():
+async def arm(*, variants=False):
     folder = LAB / "friend-test"
     path = folder / "grant.json"
     old = json.loads(path.read_text(encoding="utf8"))
     now = int(time.time())
-    if old.get("mode") == "smart":
+    if old.get("mode") == "smart" and (not variants or old.get("variants")):
         raise ValueError("Already armed. Do not replay.")
-    if old["account"] != configuration().account or now < old["until"]:
+    if old["account"] != configuration().account or (not variants and now < old["until"]):
         raise ValueError("Check trial account or prior expiry")
     if not re.fullmatch("[A-Z]{6}", old["code"]) or not re.fullmatch(r"[1-9]\d{4,11}", old["peer"]):
         raise ValueError("Invalid scope")
-    if not re.fullmatch(
-        r"acknowledged:-?[1-9]\d*", (folder / (old["code"] + ".result")).read_text()
+    if variants and old.get("mode") != "smart":
+        raise ValueError("Requires completed smart trial")
+    prior = ("-answer", "-handoff") if variants else ("",)
+    if not all(
+        re.fullmatch(
+            r"acknowledged:-?[1-9]\d*", (folder / (old["code"] + suffix + ".result")).read_text()
+        )
+        for suffix in prior
     ):
         raise ValueError("Missing previous test receipt")
     make_app(doubao=True)
@@ -49,6 +55,7 @@ async def arm():
         peer=old["peer"],
         code=code,
         mode="smart",
+        variants=variants,
         start=now,
         until=now + 1800,
         answers={key: item["answer"] for key, item in docs.items()},
@@ -61,4 +68,8 @@ async def arm():
 
 
 if __name__ == "__main__":
-    asyncio.run(arm())
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--variants", action="store_true")
+    asyncio.run(arm(variants=parser.parse_args().variants))

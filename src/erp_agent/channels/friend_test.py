@@ -52,7 +52,12 @@ class FriendTest:
             state = "armed" if grant["start"] <= time.time() < grant["until"] else "expired"
             if grant.get("mode") == "smart":
                 results = {}
-                for kind in ("answer", "handoff"):
+                slots = (
+                    ("answer1", "answer2", "answer3", "handoff")
+                    if grant.get("variants") is True
+                    else ("answer", "handoff")
+                )
+                for kind in slots:
                     marker = self.folder / (code + "-" + kind + ".result")
                     if marker.exists():
                         value = marker.read_text(encoding="utf8")
@@ -63,7 +68,8 @@ class FriendTest:
                             else status
                         )
                 return dict(
-                    state="smart" if state == "armed" and len(results) < 2 else "ended",
+                    state="smart" if state == "armed" and len(results) < len(slots) else "ended",
+                    variants=grant.get("variants") is True,
                     results=results,
                     peer=grant["peer"][-4:],
                     until=grant["until"],

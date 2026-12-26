@@ -21,16 +21,22 @@ async function check(action, grant, owner, request, now, document) {
   const {account,peer,code,start,until} = grant
   const smart=grant.mode==='smart'
   const allowed=smart?['verify','answer','handoff']:['verify','ack']
+  if(smart && grant.variants===true)allowed.splice(1,1,'answer1','answer2','answer3','invite')
   if (owner!==account || peer===owner || typeof peer!=='string' || !/^[1-9]\d{4,11}$/.test(peer) ||
       !/^[A-Z]{6}$/.test(code) || !Number.isSafeInteger(start) || !Number.isSafeInteger(until) ||
       until-start>1800 || now<start || now>=until || !allowed.includes(action)) throw Error('scope')
   let text=answer
-  if(action==='answer'){
+  if(action.startsWith('answer')){
     if(!/^[0-9a-f-]{36}$/.test(document) || !Object.hasOwn(grant.answers,document))throw Error('scope')
     text=grant.answers[document]
     if(typeof text!=='string'||!text.startsWith('您好，我是 KTR 客服助手。')||text.length>560)throw Error('scope')
   }
   if(action==='handoff')text='您好，我是 KTR 客服助手。这个问题需要进一步核实，已转交人工客服。请勿发送密码或验证码。'
+  if(action==='invite'){
+    const end=new Date((until+8*3600)*1000).toISOString().slice(11,16)
+    const questions=['KTR掌机有问题，怎样找真人客服？','我的KTR掌机遇到麻烦了，哪里能联络客服？','请问KTR掌机出问题如何咨询人工服务？','KTR客服几点下班？']
+    text='你好，想请你帮忙测试一下 KTR 客服。方便的话，请在北京时间 '+end+' 前把下面四行分别发给我，每次一行，保留测试码和空格，收到回复后再发下一行。最后一条用来测试转人工。谢谢！\n'+questions.map(q=>'测试'+code+' '+q).join('\n')
+  }
   if (String((await request('get_login_info',{})).user_id)!==account) throw Error('account')
   const list = await request('get_friend_list',{})
   if (!list.some(f=>!f.bot && !f.is_bot && String(f.user_id)===peer)) throw Error('not_friend')
@@ -58,7 +64,7 @@ async function main() {
   const token=cfg.match(/^token = "([a-f0-9]{64})"/m)[1]
   const grant=JSON.parse(fs.readFileSync('/friend-test/grant.json','utf8'))
   const action=process.argv[2]
-  if(!['verify','ack','answer','handoff'].includes(action))throw Error('scope')
+  if(!['verify','ack','answer','handoff','answer1','answer2','answer3','invite'].includes(action))throw Error('scope')
   const suffix=action==='ack'?'':'-'+action
   if(action!=='verify' && (grant.code!==process.argv[3] ||
       !/^[A-Z]{6}$/.test(grant.code) ||

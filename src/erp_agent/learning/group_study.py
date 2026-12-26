@@ -128,6 +128,11 @@ async def study(db, cfg, provider=None):
                 Insight.kind == "Q",
                 Insight.sent_at <= first.sent_at,
                 Insight.sent_at >= aware(first.sent_at) - timedelta(days=30),
+                (
+                    Insight.sent_at
+                    >= aware(first.sent_at) - timedelta(seconds=cfg.learning_pair_window_seconds)
+                )
+                | Insight.id.in_([r.quote_key for r in rows if r.quote_key]),
             )
             .order_by(
                 Insight.id.in_([r.quote_key for r in rows if r.quote_key]).desc(),

@@ -22,7 +22,7 @@ async def test_safe_routing(db_session):
     assert scrub("测试ABCDEF 机型") == "机型"
     assert "人工客服" in scrub(Q) and "王小明" not in scrub("联系人：王小明")
     docs = {"doc": {"question": Q, "answer": A}}
-    model = Mock(complete=AsyncMock(return_value='{"pick":1}'))
+    model = Mock(complete=AsyncMock(return_value="1"))
     for text in [
         "我想退款",
         "KTR3 屏幕多少赫兹",
@@ -32,8 +32,14 @@ async def test_safe_routing(db_session):
         assert (await route(db, text, docs, model))[0] is None
     model.complete.assert_not_called()
     assert (await route(db, Q, docs, model))[0] == "doc"
+    model.complete.assert_not_called()
+    other = "我的KTR掌机遇到麻烦了，哪里能联络客服？"
+    assert (await route(db, other, docs, model))[0] == "doc"
+    assert A not in model.complete.call_args.args[-1]
+    assert (await route(db, "KTR客服几点下班？", docs, model))[0] is None
+    assert model.complete.call_count == 1
     model.complete.return_value = '{"pick":1,"answer":"bad"}'
-    assert (await route(db, Q, docs, model))[0] is None
+    assert (await route(db, other, docs, model))[0] is None
     model.complete.return_value = None
     assert (await route(db, Q, docs, model))[0] == "doc"
     assert (await route(db, Q.replace("怎么", "如何"), docs, model))[0] is None
@@ -71,7 +77,7 @@ async def test_two_replies(db_session, session_factory, monkeypatch, tmp_path):
     (gate.folder / "grant.json").write_text(json.dumps(grant))
     send = Mock(side_effect=["acknowledged:41", "acknowledged:42"])
     monkeypatch.setattr(gate, "dispatch", send)
-    model = AsyncMock(return_value='{"pick":1}')
+    model = AsyncMock(return_value="1")
     monkeypatch.setattr(OpenAIProvider, "complete", model)
     trial = Trial(Scope("100001", "all"), session_factory, friend_test=gate)
 
@@ -95,10 +101,12 @@ async def test_two_replies(db_session, session_factory, monkeypatch, tmp_path):
     assert await trial.accept(event(2, Q, message_type="group", group_id=500005)) == "collected"
     await trial.flow.flush_pending()
     send.assert_not_called()
-    assert await trial.accept(event(3, Q)) == "smart_answer_acknowledged"
+    query = "KTR掌机有问题，怎样找真人客服？"
+    assert await trial.accept(event(3, query)) == "smart_answer_acknowledged"
     assert model.call_args.args[3] == ROLE
     assert "ABCDEF" not in model.call_args.args[4] and "200002" not in model.call_args.args[4]
-    assert await trial.accept(event(4, Q)) == "test_duplicate"
+    assert await trial.accept(event(4, query)) == "test_duplicate"
+    assert model.call_count == 1
     assert await trial.accept(event(5, "KTR测试机型有多重？")) == "smart_handoff_acknowledged"
     assert await trial.accept(event(6, "退款")) == "test_duplicate"
     assert send.call_count == 2

@@ -3,6 +3,32 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const {check} = require('../scripts/nap_friend.cjs')
 
+test('variant scope permits one fixed invitation, three answer slots and one escalation',async t=>{
+  const now=Math.floor(Date.now()/1000),key='12345678-1234-1234-1234-123456789012'
+  const grant={account:'100001',peer:'200002',code:'ABCDEF',start:now-1,until:now+600,mode:'smart',
+    variants:true,answers:{[key]:'您好，我是 KTR 客服助手。测试答案。'}}
+  const locks=new Set(),sent=[]
+  t.mock.method(fs,'writeFileSync',name=>{
+    if(locks.has(name))throw Object.assign(Error(),{code:'EEXIST'})
+    locks.add(name)
+  })
+  async function mock(action,params){
+    if(action==='get_login_info')return {user_id:100001}
+    if(action==='get_friend_list')return [{user_id:200002}]
+    assert.equal(params.user_id,200002)
+    sent.push(params.message[0].data.text)
+    return {message_id:sent.length}
+  }
+  for(const action of ['invite','answer1','answer2','answer3','handoff']){
+    await check(action,grant,grant.account,mock,now,key)
+    await assert.rejects(check(action,grant,grant.account,mock,now,key),/duplicate/)
+  }
+  assert.equal(sent.length,5)
+  assert.equal(sent[0].split('\n').length,5)
+  await assert.rejects(check('answer4',grant,grant.account,mock,now,key))
+  await assert.rejects(check('invite',{...grant,variants:false},grant.account,mock,now,key))
+})
+
 test('smart replies use only previously scoped answers or human receipt',async t=>{
   const now=Math.floor(Date.now()/1000),key='12345678-1234-1234-1234-123456789012'
   const grant={account:'100001',peer:'200002',code:'ABCDEF',start:now-1,until:now+60,mode:'smart',
