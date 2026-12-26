@@ -59,6 +59,7 @@ export default function ArkHealth({secret}:{secret:string}){
     <div role={warn?"alert":"status"} className={"my-3 rounded-xl px-4 py-3 "+(warn?"bg-amber-50 text-amber-950":"bg-slate-50")}>
       <strong>{labels[data.status]??"状态未知"}</strong>
       {data.status==="overdue"&&<a className="ml-3 underline" href="https://console.volcengine.com/" target="_blank" rel="noreferrer">前往火山引擎</a>}
+      {data.status==="overdue"&&<p>方舟返回 AccountOverdueError。请核对密钥所属账户的余额与账单。本地 Token 预算仅限制用量，不能抵扣平台费用。</p>}
       {data.retry&&<p>最早重试时间 {time(data.retry)}，受每日预算限制。恢复后自动补分析，QQ 采集独立运行。</p>}
       {data.low_budget&&<p>今日剩余额度不足以发起常规请求，次日 00:00 自动重置。</p>}
     </div>

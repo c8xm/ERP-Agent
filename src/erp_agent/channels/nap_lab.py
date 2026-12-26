@@ -60,6 +60,7 @@ class Trial:
         )
 
     async def accept(self, event):
+        self.filter_reason = None
         cfg = get_settings()
         scope = self.scope
         kind = event.get("message_type")
@@ -76,6 +77,16 @@ class Trial:
             or not isinstance(event.get("message"), list)
             or (event.get("sender") or {}).get("role") == "bot"
         ):
+            if str(event.get("self_id")) != scope.account:
+                self.filter_reason = "wrong_account"
+            elif sender == scope.account:
+                self.filter_reason = "self"
+            elif (event.get("sender") or {}).get("role") == "bot":
+                self.filter_reason = "bot"
+            elif kind == "private" and event.get("sub_type") not in (None, "friend"):
+                self.filter_reason = "non_friend"
+            else:
+                self.filter_reason = "invalid_event"
             return "ignored"
         if scope.mode == "allowlist" and not (
             group in ids(scope.groups) if kind == "group" else sender in ids(scope.peers)
@@ -87,6 +98,7 @@ class Trial:
                 return "outside_scope"
             msg.text = msg.text[2:].lstrip(" ：:")
         if not msg.text:
+            self.filter_reason = "no_text"
             return "ignored"
         if msg.is_group and not cfg.trial_group_analysis:
             quote, mentions = references(event)

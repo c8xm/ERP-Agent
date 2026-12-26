@@ -44,6 +44,7 @@ async def main(friend_test=None):
     scope = configuration()
     trial = Trial(scope, get_session_factory(), friend_test=friend_test)
     counts = Counter()
+    inbound = {"private": Counter(), "group": Counter(), "other": Counter()}
     status = LAB / "trial-status.json"
 
     def update(stage):
@@ -54,6 +55,7 @@ async def main(friend_test=None):
                     mode=scope.mode,
                     stage=stage,
                     counts=counts,
+                    inbound=inbound,
                     updated=int(time.time()),
                 )
             ),
@@ -80,15 +82,21 @@ async def main(friend_test=None):
     )
     try:
         while line := await proc.stdout.readline():
+            channel = "other"
             try:
                 event = json.loads(line)
                 if event == {"connected": True}:
                     update("connected")
                     continue
+                channel = event.get("message_type")
+                if channel not in ("private", "group"):
+                    channel = "other"
                 result = await trial.accept(event)
                 counts[result] += 1
+                inbound[channel][trial.filter_reason or result] += 1
             except Exception:
                 counts["error"] += 1
+                inbound[channel]["error"] += 1
             update("connected")
     finally:
         if proc.returncode is None:
@@ -121,6 +129,14 @@ async def lifespan(app):
         asyncio.create_task(run_worker(get_settings())),
     ]
     tasks.append(asyncio.create_task(app.state.health.monitor()))
+    if app.state.friend_test:
+        from erp_agent.learning.private_audit import monitor_private
+
+        tasks.append(
+            asyncio.create_task(
+                monitor_private(get_settings(), configuration(), LAB, app.state.health.wake)
+            )
+        )
     if get_settings().trial_group_analysis:
         tasks.append(asyncio.create_task(monitor_ark(get_settings())))
         tasks.append(asyncio.create_task(run_reviews(get_settings())))

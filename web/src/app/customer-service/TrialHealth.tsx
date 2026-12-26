@@ -3,6 +3,8 @@
 import {useEffect,useState} from "react";
 
 type Health={state:string; checked?:number; nap?:boolean; counter?:boolean; listener?:boolean; lag?:boolean;
+  lastPrivate?:number;lastGroup?:number;inbound?:Record<string,Record<string,number>>;
+  private_audit?:{checked:number;history:number;boot:number;received:number;unavailable:number;total:number;pending:number};
   audit?:{received:number;eligible:number;recovered_before:number};
   last?:number; forwarded?:number; login?:number; sync?:number; external?:number};
 const url="http://127.0.0.1:18080/api/v1/trial-health";
@@ -84,7 +86,13 @@ export default function TrialHealth({secret}:{secret:string}){
     <div className="my-3 grid gap-3 text-sm sm:grid-cols-3">
       <span>QQ 容器 · {state(data.nap)}</span><span>消息转发 · {state(data.counter)}</span><span>本地监听 · {state(data.listener)}</span>
       <span>最近登录 · {clock(data.login)}</span><span>QQ 收件 · {clock(data.last)}</span><span>本次监听收件 · {clock(data.forwarded)}</span>
+      <span>最近私聊 · {clock(data.lastPrivate)}</span><span>最近群聊 · {clock(data.lastGroup)}</span>
+      <span>本次监听私聊 · {Object.values(data.inbound?.private||{}).reduce((a,b)=>a+b,0)} 条，去重 {data.inbound?.private?.duplicate||0} 条</span>
     </div>
+    {data.private_audit&&<p className="text-sm text-slate-700">
+      测试好友私聊核对 · {clock(data.private_audit.checked)} · 历史接口 {data.private_audit.history} 条 · 接收日志 {data.private_audit.boot} 条 · 本轮累计补采 {data.private_audit.total} 条，仅人工核对。
+      {!!data.private_audit.unavailable?"部分来源不可用，无法确认是否漏收。":!data.private_audit.received?"两个来源均未找到本轮可用文本。":""}
+    </p>}
     <p className="text-xs text-slate-600">北京时间 · 检测于 {clock(data.checked)} · 每分钟复查。连接存在时仍需以实际收件为准。</p>
     {data.audit&&<p className={"mt-2 text-sm "+(data.audit.eligible?"text-amber-900":"text-slate-600")}>
       登录同步对账 · 群记录 {data.audit.received} 条 · 已补采 {data.audit.recovered_before} 条 · 疑似遗漏 {data.audit.eligible} 条

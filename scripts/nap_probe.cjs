@@ -23,7 +23,7 @@ for(const table of ["tcp","tcp6"]) {
     if(!/^(?:[A-F0-9]{6}7F|0{24}01000000|0{16}FFFF0000[A-F0-9]{6}7F)$/.test(addr)) external++
   }
 }
-let login=0,last=0,logout=0,sync=0
+let login=0,last=0,logout=0,sync=0,lastPrivate=0,lastGroup=0
 const lines=require("node:readline").createInterface({input:fs.createReadStream(root+"/napuketto-boot.log")})
 lines.on("line",s=>{
   const ts=Date.parse(s.slice(1,25))/1000
@@ -31,9 +31,11 @@ lines.on("line",s=>{
   const message=s.slice(27)
   if(message.startsWith("bootstrap: 登录成功 uin="+account)) { login=ts; last=0;sync=0 }
   if(/^接收 <- (群聊|私聊)/.test(message)){
+    if(message.startsWith('接收 <- 私聊'))lastPrivate=ts
+    else lastGroup=ts
     last=ts
     if(login && ts-login<5)sync++
   }
   if(/^(?:bootstrap: |kernel: )?(?:登录失败|掉线|被踢下线|登录失效|退出登录)/.test(message))logout=ts
 })
-lines.on("close",()=>console.log(JSON.stringify({external,login,last,logout,sync})))
+lines.on("close",()=>console.log(JSON.stringify({external,login,last,logout,sync,lastPrivate,lastGroup})))

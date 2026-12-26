@@ -91,6 +91,30 @@ class TrialHealth:
                     and self.docker("exec", "-T", "counter", "node", "-e", RELAY) == "true"
                 )
                 data["forwarded"] = status["updated"] if status["counts"] else None
+                data["inbound"] = status.get("inbound", {})
+                audit = self.lab / "private-audit.json"
+                if audit.is_file():
+                    try:
+                        info = json.loads(audit.read_text(encoding="utf8"))
+                        data["private_audit"] = {
+                            k: v
+                            for k, v in info.items()
+                            if k
+                            in (
+                                "checked",
+                                "received",
+                                "recovered",
+                                "total",
+                                "pending",
+                                "unavailable",
+                                "seen",
+                                "boot",
+                                "history",
+                            )
+                            and type(v) is int
+                        }
+                    except (OSError, ValueError, AttributeError):
+                        pass
             if data["nap"]:
                 data["qr"] = bool(self.qr())
                 probe = (self.lab.parents[1] / "scripts" / "nap_probe.cjs").read_bytes()
@@ -108,6 +132,7 @@ class TrialHealth:
                     )
                 )
                 data.update({k: info[k] for k in ("external", "login", "logout", "last", "sync")})
+                data.update({k: info.get(k, 0) for k in ("lastPrivate", "lastGroup")})
         except (OSError, ValueError, KeyError, subprocess.SubprocessError):
             data["error"] = True
         return data
