@@ -40,7 +40,8 @@ def no_delivery(_):
 
 
 class Trial:
-    def __init__(self, scope, factory):
+    def __init__(self, scope, factory, *, friend_test=None):
+        self.friend_test = friend_test
         cfg = get_settings()
         if cfg.qq_reply_mode != "draft" or cfg.auto_reply_enabled or not cfg.learning_enabled:
             raise ValueError("Requires draft mode with learning")
@@ -104,4 +105,11 @@ class Trial:
             reason = await ingest(db, msg, local)
         if reason:
             return reason
+        if msg.is_group and (cfg.default_tenant_id == "nap-trial" or self.friend_test):
+            return "collected"
+        if self.friend_test:
+            async with self.factory() as db:
+                outcome = await self.friend_test.attempt(db, msg, scope.account)
+            if outcome:
+                return outcome
         return (await self.flow.handle_inbound(msg)).status

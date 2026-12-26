@@ -1,0 +1,130 @@
+"""Explicitly armed, single-use Napuketto loopback test. No arbitrary text transport."""
+
+import asyncio
+import json
+import re
+import subprocess
+import time
+from pathlib import Path
+
+from erp_agent.channels.delivery_policy import muted
+from erp_agent.channels.ingestion import ids
+from erp_agent.core.config import get_settings
+
+
+class FriendTest:
+    def __init__(self, lab: Path):
+        self.lab = lab
+        self.folder = lab / "friend-test"
+
+    def grant(self):
+        return json.loads((self.folder / "grant.json").read_text(encoding="utf8"))
+
+    def status(self):
+        try:
+            grant = self.grant()
+            code = grant["code"]
+            if not re.fullmatch("[A-Z]{6}", code) or not re.fullmatch(
+                r"[1-9]\d{4,11}", grant["peer"]
+            ):
+                return None
+            path = self.folder / (code + ".result")
+            state = "armed" if grant["start"] <= time.time() < grant["until"] else "expired"
+            if path.exists():
+                state = path.read_text(encoding="utf8")
+                if state not in {"acknowledged", "claimed"}:
+                    state = "unknown"
+            return dict(state=state, peer=grant["peer"][-4:], until=int(grant["until"]))
+        except (TypeError, ValueError, KeyError, OSError):
+            return None
+
+    def dispatch(self, code):
+        try:
+            result = subprocess.run(
+                [
+                    "docker.exe",
+                    "--context",
+                    "desktop-linux",
+                    "compose",
+                    "exec",
+                    "-T",
+                    "--user",
+                    "node",
+                    "nap",
+                    "node",
+                    "/friend.cjs",
+                    "ack",
+                    code,
+                ],
+                cwd=self.lab,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                timeout=24,
+                check=True,
+            )
+            if result.stdout.strip() == b"acknowledged":
+                return "acknowledged"
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return "unknown"
+
+    async def attempt(self, db, msg, account):
+        cfg = get_settings()
+        event = msg.raw_payload
+        if (
+            msg.tenant_id != "nap-trial"
+            or msg.is_group
+            or msg.is_from_human_agent
+            or cfg.qq_reply_mode != "draft"
+            or cfg.auto_reply_enabled
+            or event.get("post_type") != "message"
+            or event.get("message_type") != "private"
+            or event.get("sub_type") not in (None, "friend")
+            or event.get("has_other") is not False
+            or event.get("group_id")
+            or str(event.get("self_id")) != account
+            or str(event.get("user_id")) != msg.external_user_id
+            or not re.fullmatch(r"[1-9]\d{4,11}", msg.external_user_id)
+            or msg.external_user_id == account
+            or msg.conversation_id != f"lab-{account}-private:{msg.external_user_id}"
+            or any(
+                msg.external_user_id in ids(x)
+                for x in (cfg.qq_internal_ids, cfg.qq_staff_ids, cfg.qq_self_ids, cfg.qq_system_ids)
+            )
+        ):
+            return None
+        try:
+            grant = self.grant()
+            code = grant["code"]
+            start, until = grant["start"], grant["until"]
+            now = int(time.time())
+            sent = event.get("time")
+            parts = event.get("message")
+            if (
+                grant["account"] != account
+                or grant["peer"] != msg.external_user_id
+                or not re.fullmatch("[A-Z]{6}", code)
+                or type(sent) is not int
+                or not start <= sent <= now < until
+                or now - sent > 30
+                or until - start > 1800
+                or len(parts) != 1
+                or parts[0]["type"] != "text"
+                or parts[0]["data"]["text"].strip() != "测试" + code
+            ):
+                return None
+            if await muted(db, msg):
+                return "silenced"
+            path = self.folder / (code + ".result")
+            try:
+                with path.open("x", encoding="utf8") as f:
+                    f.write("claimed")
+            except FileExistsError:
+                return "test_duplicate"
+            result = await asyncio.to_thread(self.dispatch, code)
+            path.write_text(result, encoding="utf8")
+            return "test_" + result
+        except (ValueError, KeyError, TypeError, OSError, AttributeError):
+            return None

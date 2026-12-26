@@ -13,6 +13,7 @@ type Row = { id:string; question:string; answer:string; status:string; score?:nu
   needs_human?:boolean; human_reason?:string; qq_number?:string; qq_label?:string; created_at?:string;
   confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[] };
 type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number; trial_doubao?:boolean;
+  friend_test?:{state:string;peer:string;until:number}|null;
   documents:number; unanswered:[string,number][]; tokens:number; cost:number|null };
 type Version = {id:string; version:number; item:string; reviewer:string; created_at:string};
 type Watch = {state:string; view:string|null; bound:boolean; result:string|null;
@@ -145,7 +146,16 @@ export default function CustomerService(){
       <a href="/" className={plain}><ArrowLeft size={16}/>运营中枢</a>
     </header>
     <form onSubmit={e=>{e.preventDefault();void refresh()}} className="flex flex-wrap items-end gap-3 py-5">
-      {trial&&<p className="w-full text-sm text-teal-800">{stats?.trial_doubao?"豆包已启用 · 脱敏后调用 · ":stats?"本地模式 · ":""}仅生成草稿。群友回答需审核后才能使用。请在手机 QQ 手动发送。</p>}
+      {trial&&<p className="w-full text-sm text-teal-800">群聊只学习，普通私聊只生成草稿。群友回答需审核后才能使用。</p>}
+      {trial&&stats?.friend_test&&<p role="status" className="w-full rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+        好友尾号 {stats.friend_test.peer} · {{
+          armed:"仅匹配测试口令后回复一次，截止 "+new Date(stats.friend_test.until*1000).toLocaleTimeString("zh-CN"),
+          claimed:"已锁定本次测试，等待回执，不会重复发送",
+          acknowledged:"已收到小号发送回执，测试结束",
+          unknown:"未确认发送结果，已停止重试",
+          expired:"测试时间已结束"
+        }[stats.friend_test.state]}
+      </p>}
       <label className="text-sm w-full sm:w-40">租户<input className={field} required value={tenant}
         onChange={e=>{reset();setTenant(e.target.value)}}/></label>
       <label className="text-sm w-full sm:w-72">管理密钥<input className={field} type="password" required autoComplete="off"

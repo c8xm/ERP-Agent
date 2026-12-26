@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -101,7 +101,11 @@ async def feedback(
 
 
 @router.get("/metrics")
-async def metrics(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depends(get_db_session)):
+async def metrics(
+    request: Request,
+    tenant: str = Depends(get_tenant_id),
+    db: AsyncSession = Depends(get_db_session),
+):
     import re
     from collections import Counter
     from datetime import timedelta
@@ -144,7 +148,9 @@ async def metrics(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depen
             )
         )
     ).one()
+    gate = getattr(request.app.state, "friend_test", None)
     return dict(
+        friend_test=gate.status() if tenant == "nap-trial" and gate else None,
         total=len(rows),
         auto=len(replied) / max(1, len(rows)),
         corrected=corrected / max(1, len(replied)),

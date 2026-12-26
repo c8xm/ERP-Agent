@@ -1,6 +1,20 @@
 # 小号本机试跑
 
-此模式只验证独立小号，扫码可能使同号 Windows QQ 下线。使用已授权的测试会话。没有历史回补或自动发送，消息仅在中转和读取进程都连接时处理。群聊按主题和引用筛选，必须 @ 小号才创建草稿。好友私聊可创建草稿。只接收传入消息，因此手机手动回复不会触发人工接管或自动形成问答。请在工作台记录最终答复。群友回答进入待审核队列。
+此模式只验证独立小号，扫码可能使同号 Windows QQ 下线。使用已授权的测试会话。默认没有自动发送，消息仅在中转和读取进程都连接时处理。小号群聊只学习，即使 @ 也不建草稿。好友私聊可创建草稿。手机手动回复不会触发人工接管或自动形成问答，请在工作台记录最终答复。群友回答进入待审核队列。
+
+## M41 单好友收发测试
+
+只有明确授权的单次测试可启用此选项。测试不启用通用自动回复。保持全局草稿模式。在本地忽略目录 `data/nap-lab` 使用 `compose.yaml`、`history.yaml` 和 `friend.yaml` 三个模板。仅将 `friend-test/` 目录只读挂载给测试小号。该目录的 `grant.json` 由操作员在本地创建，含字符串 account、peer、随机六位大写英文字母 code，以及整数 Unix 秒 start、until。每次使用新口令，有效期最多 1800 秒。不得上传本地文件。启动命令如下。
+
+```powershell
+docker.exe --context desktop-linux compose --project-directory "data/nap-lab" -f "data/nap-lab/compose.yaml" -f "data/nap-lab/history.yaml" -f "data/nap-lab/friend.yaml" up -d
+docker.exe --context desktop-linux compose --project-directory "data/nap-lab" exec -T --user node nap node /friend.cjs verify
+uv run python scripts/nap_trial.py --doubao --friend-test
+```
+
+登录小号后确认 verify 返回 verified。仅接受指定好友实时私聊的单一文本段，内容为“测试”紧接口令。验证在线账号、好友关系、排除清单、消息新鲜度和静默状态后，最多发送一条固定测试确认。不会转发用户输入或模型输出。工作台仅显示好友尾号和状态。收到接口回执不代表对方已读。发送结果未知也不自动重试。需要停用时撤销本地授权文件并以不带 `--friend-test` 的命令重启试用进程。
+
+离线验证运行 `uv run pytest tests/test_friend_test.py` 与 `node --test tests/nap_friend.test.cjs`。这两项测试都不会访问真实好友。
 
 ## 本机部署
 

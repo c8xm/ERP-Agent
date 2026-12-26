@@ -14,6 +14,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from erp_agent.channels.friend_test import FriendTest
 from erp_agent.channels.nap_lab import Scope, Trial
 from erp_agent.core.config import get_settings
 from erp_agent.db.base import Base
@@ -39,9 +40,9 @@ def configuration():
     return Scope(account["qq"], **options)
 
 
-async def main():
+async def main(friend_test=None):
     scope = configuration()
-    trial = Trial(scope, get_session_factory())
+    trial = Trial(scope, get_session_factory(), friend_test=friend_test)
     counts = Counter()
     status = LAB / "trial-status.json"
 
@@ -97,10 +98,10 @@ async def main():
         update("disconnected")
 
 
-async def listen():
+async def listen(friend_test=None):
     while True:
         with contextlib.suppress(OSError, ValueError):
-            await main()
+            await main(friend_test)
         await asyncio.sleep(15)
 
 
@@ -114,7 +115,10 @@ async def lifespan(app):
 
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    tasks = [asyncio.create_task(listen()), asyncio.create_task(run_worker(get_settings()))]
+    tasks = [
+        asyncio.create_task(listen(app.state.friend_test)),
+        asyncio.create_task(run_worker(get_settings())),
+    ]
     tasks.append(asyncio.create_task(app.state.health.monitor()))
     if get_settings().trial_group_analysis:
         tasks.append(asyncio.create_task(monitor_ark(get_settings())))
@@ -130,7 +134,7 @@ async def lifespan(app):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-def make_app(*, doubao=False):
+def make_app(*, doubao=False, friend_test=False):
     from erp_agent.learning.trial_privacy import ARK_URL
 
     cfg = get_settings()
@@ -171,6 +175,7 @@ def make_app(*, doubao=False):
     from erp_agent.core.exceptions import ERPAgentError
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.friend_test = FriendTest(LAB) if friend_test else None
     from erp_agent.channels.nap_health import TrialHealth
 
     if __package__:
@@ -202,8 +207,10 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--doubao", action="store_true")
+    parser.add_argument("--friend-test", action="store_true")
+    args = parser.parse_args()
     uvicorn.run(
-        make_app(doubao=parser.parse_args().doubao),
+        make_app(doubao=args.doubao, friend_test=args.friend_test),
         host="127.0.0.1",
         port=18080,
         log_config=None,

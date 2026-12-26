@@ -1,0 +1,5 @@
+services:
+  nap:
+    volumes:
+      - ../../scripts/nap_friend.cjs:/friend.cjs:ro
+      - ./friend-test:/friend-test:ro
