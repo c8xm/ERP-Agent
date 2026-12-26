@@ -15,12 +15,18 @@ from erp_agent.core.config import get_settings
 from erp_agent.db.session import get_session_factory
 
 
-async def arm(*, variants=False, context=False, memory=False):
+async def arm(*, variants=False, context=False, memory=False, cases=False):
     folder = LAB / "friend-test"
     path = folder / "grant.json"
     old = json.loads(path.read_text(encoding="utf8"))
     now = int(time.time())
-    if memory:
+    if cases:
+        if not all(old.get(k) is True for k in ("context", "memory", "variants")) or old.get(
+            "cases"
+        ):
+            raise ValueError("Requires completed memory test")
+        memory = context = variants = True
+    elif memory:
         if not old.get("context") or not old.get("variants") or old.get("memory"):
             raise ValueError("Requires completed context test")
         context = variants = True
@@ -39,6 +45,8 @@ async def arm(*, variants=False, context=False, memory=False):
     prior = ("-answer", "-handoff") if variants else ("",)
     if context:
         prior = ("-answer1", "-answer2", "-answer3", "-handoff")
+    if cases:
+        prior = ("-answer1", "-answer2", "-handoff")
     if not all(
         re.fullmatch(
             r"acknowledged:-?[1-9]\d*", (folder / (old["code"] + suffix + ".result")).read_text()
@@ -68,6 +76,7 @@ async def arm(*, variants=False, context=False, memory=False):
         variants=variants,
         context=context,
         memory=memory,
+        cases=cases,
         start=now,
         until=now + 1800,
         answers={key: item["answer"] for key, item in docs.items()},
@@ -86,4 +95,5 @@ if __name__ == "__main__":
     parser.add_argument("--variants", action="store_true")
     parser.add_argument("--context", action="store_true")
     parser.add_argument("--memory", action="store_true")
+    parser.add_argument("--cases", action="store_true")
     asyncio.run(arm(**vars(parser.parse_args())))

@@ -131,7 +131,7 @@ class OpenAIProvider:
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": clean}],
             "temperature": c.llm_temperature,
             "max_tokens": min(8, c.llm_max_output_tokens)
-            if purpose in {"health_probe", "faq_pick"}
+            if purpose in {"health_probe", "faq_pick", "case_review"}
             else c.llm_max_output_tokens,
         }
         if c.llm_provider == "deepseek" or (

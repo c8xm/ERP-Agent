@@ -616,6 +616,16 @@ class KnowledgeEmbedding(Base, TenantMixin):
     vector: Mapped[list] = mapped_column(JSONVariant)
 
 
+class FaultTrace(Base, TenantMixin):
+    """Scoped fault facts, never raw chat or QQ numbers."""
+
+    __tablename__ = "fault_traces"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    thread: Mapped[str] = mapped_column(String(64), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    details: Mapped[dict] = mapped_column(JSONVariant)
+
+
 class Candidate(Base, TenantMixin, TimestampMixin):
     __tablename__ = "qa_candidates"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)

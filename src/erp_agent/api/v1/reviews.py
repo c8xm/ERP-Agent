@@ -26,6 +26,7 @@ class Decision(BaseModel):
     answer: str | None = Field(None, max_length=5000)
     reviewer: str = Field("operator", min_length=1, max_length=80)
     note: str = ""
+    revision: str | None = None
 
 
 @router.get("")
@@ -66,10 +67,17 @@ async def publish(db, tenant, item, doc, candidate, reviewer, note):
 
 
 async def decide(db, tenant, key, d):
+    from erp_agent.learning.fault_cases import LOCK, TAG
+
+    existing = await db.get(Candidate, key, populate_existing=True)
+    case = bool(existing and existing.tenant_id == tenant and TAG in existing.sources)
+    if case and d.revision and d.revision != existing.updated_at.isoformat():
+        raise HTTPException(409, "Case changed; refresh before reviewing")
     row = await db.scalar(
         update(Candidate)
         .where(Candidate.id == key, Candidate.tenant_id == tenant, Candidate.status == "pending")
-        .values(note=redact_pii(d.note).redacted_text)
+        .where(Candidate.updated_at == existing.updated_at if case else True)
+        .values(note=existing.note if case else redact_pii(d.note).redacted_text)
         .returning(Candidate)
     )
     if not row:
@@ -83,6 +91,8 @@ async def decide(db, tenant, key, d):
         raise HTTPException(422, "Not reusable static knowledge")
     row.question, row.answer = q, a
     if d.action == "edit":
+        if case and LOCK not in row.sources:
+            row.sources = [*row.sources, LOCK]
         return {"status": "pending"}
     item = hashlib.sha256(q.casefold().strip("？? ").encode()).hexdigest()
     doc = await KnowledgeRAGStore(db).upsert_document(

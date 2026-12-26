@@ -11,7 +11,7 @@ import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from 
 type Row = { id:string; question:string; answer:string; status:string; score?:number; draft_source?:string; case_summary?:string;
   reply_policy?:string;
   needs_human?:boolean; human_reason?:string; qq_number?:string; qq_label?:string; created_at?:string;
-  confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[] };
+  confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[];note?:string;updated_at?:string };
 type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number; trial_doubao?:boolean;
   friend_test?:{state:string;peer:string;until:number;context?:boolean;variants?:boolean;receipt?:string|null;results?:Record<string,string>}|null;
   documents:number; unanswered:[string,number][]; tokens:number; cost:number|null };
@@ -115,7 +115,7 @@ export default function CustomerService(){
     finally{setBusy(false)}
   }
   function reset(){setTasks([]);setOnlyHuman(false);setWatch(undefined);setOwner("");setPeer("");setStats(undefined);setDrafts([]);setReviews([]);setVersions([]);choose();setMessage("")}
-  function review(action:string){void refresh("reviews/"+focus?.id,{question:q,answer:a,action})}
+  function review(action:string){void refresh("reviews/"+focus?.id,{question:q,answer:a,action,revision:focus?.sources?.includes("故障案例")?focus.updated_at:undefined})}
   async function learnPage(kind:"private"|"group"){
     const channel=kind==="group"?"客户群":"客户私聊";
     if(!window.confirm("请确认 QQ 当前显示的是目标"+channel+"，本页没有内部账号或系统号发言。仅在本机提取可见问答，进入待审核。"))return;
@@ -249,10 +249,15 @@ export default function CustomerService(){
       <aside className="md:border-r max-h-72 md:max-h-[65vh] overflow-auto">
         {tab===1&&!trial&&<button disabled={busy} className={plain+" m-3"} onClick={()=>refresh("learning/run")}>提取候选问答</button>}
         {list.map(row=><button key={row.id} onClick={()=>choose(row)} className={"block w-full text-left p-4 border-b hover:bg-slate-50 "+(focus?.id===row.id?"bg-teal-50 border-l-4 border-l-teal-700":"")}>
-          <span className="text-xs text-teal-800">{names[row.status]||row.status} · {row.adapter||row.sources?.find(s=>s.startsWith("历史")||s==="群友回答")||"人工证据"}</span>
+          <span className="text-xs text-teal-800">{names[row.status]||row.status} · {row.adapter||row.sources?.find(s=>s.startsWith("历史")||s==="群友回答"||s==="故障案例")||"人工证据"}</span>
           {row.needs_human&&<span className="block truncate mt-1 text-sm text-amber-900">{row.qq_label||"待核实名称"} · {row.qq_number||"号码未提供"}</span>}
           <span className="block truncate mt-1 text-sm font-medium">{row.question}</span></button>)}</aside>
       {focus?<div className="p-5 md:p-7 space-y-4 min-w-0">
+        {trial&&tab===1&&focus.sources?.includes("故障案例")&&<section className="rounded-xl p-4 bg-teal-50 text-teal-950 break-words">
+          <strong>故障案例 · {focus.answer?"方案待审核":"待补充有效方案"}{focus.sources.includes("测试会话")?" · 测试会话":""}</strong>
+          <p className="mt-2">{focus.note}</p>
+          <p className="text-xs mt-2">排查记录仅供审核。请核实机型与适用条件，只将可复用的解决方案写入知识答案。</p>
+        </section>}
         {trial&&focus.case_summary&&<div className="rounded-xl p-4 bg-teal-50 text-teal-950 break-words">
           <strong>客户自述 · 待核实</strong><p>{focus.case_summary}</p>
           <p className="text-xs mt-1">已尝试的步骤仅供跟进，不能作为解决方案入库。</p>
@@ -265,12 +270,12 @@ export default function CustomerService(){
         <div className="text-sm text-slate-600 break-all">{focus.conversation||"待审核问答"} · {tab?"配对":"检索"}分数 {Number(focus.score??focus.confidence).toFixed(2)}</div>
         <label className="block text-sm">客户问题<textarea readOnly={!tab} className={field} value={q} onChange={e=>setQ(e.target.value)}/></label>
         <label className="block text-sm">{tab?"知识答案":"最终回复"}<textarea className={field} rows={6} value={a} onChange={e=>setA(e.target.value)}/></label>
-        <div className="flex flex-wrap gap-2">{tab?<><button className={primary} disabled={busy} onClick={()=>review("approve")}>批准入库</button>
+        <div className="flex flex-wrap gap-2">{tab?<><button className={primary} disabled={busy||!a.trim()} onClick={()=>review("approve")}>批准入库</button>
           <button className={plain} disabled={busy} onClick={()=>review("edit")}>保存修改</button>
           <button className={plain} disabled={busy} onClick={()=>review("reject")}>驳回</button></>:
           <><button className={primary} disabled={!a} onClick={()=>navigator.clipboard.writeText(a).then(()=>setMessage("已复制，请在 QQ 核对后发送"),()=>setMessage("复制失败，请手动复制"))}><Clipboard size={16}/>复制回复</button>
           <button className={plain} disabled={busy||!a.trim()} onClick={()=>refresh("drafts/"+focus.id+"/feedback",{text:a})}>记录已人工发送的回复</button></>}</div>
-        {trial&&<p className="text-sm text-teal-800">{tab===1?(focus.sources?.includes("人工补充")?"人工补充 · 待审核":focus.sources?.includes("豆包整理")?"豆包整理 · 待人工审核":"本地配对 · 待人工审核"):(focus.draft_source||"本地草稿或人工修订")}</p>}
+        {trial&&<p className="text-sm text-teal-800">{tab===1?(focus.sources?.includes("故障案例")?focus.sources.filter(s=>s.length<24).join(" · "):focus.sources?.includes("人工补充")?"人工补充 · 待审核":focus.sources?.includes("豆包整理")?"豆包整理 · 待人工审核":"本地配对 · 待人工审核"):(focus.draft_source||"本地草稿或人工修订")}</p>}
         {trial&&focus.reply_policy&&<p className="text-sm text-slate-600">自动回复预演 · {focus.reply_policy}</p>}
         <details className="text-sm text-slate-600 break-all"><summary>来源编号</summary>{(focus.sources||focus.evidence||[]).join(" / ")||"暂无引用"}</details>
       </div>:<div className="m-auto p-10 text-slate-500 text-center"><Inbox className="mx-auto mb-2"/>当前队列为空</div>}

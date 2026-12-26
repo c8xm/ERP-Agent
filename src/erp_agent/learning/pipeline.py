@@ -207,6 +207,9 @@ class SelfLearningPipeline:
                 t.learned_at = utcnow()
                 if t.metadata_json.get("skip_learning"):
                     continue
+                if tenant_id == "nap-trial" and t.metadata_json.get("case_summary"):
+                    # The case worker requires subsequent feedback, not a suggested fix alone.
+                    continue
                 if not t.human_edited_reply or t.human_edited_reply == t.ai_draft:
                     report.skipped_dynamic += 1
                     continue

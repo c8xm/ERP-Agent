@@ -71,6 +71,12 @@ async def gaps(db, tenant):
         ):
             continue
         draft = previews.get(row.id)
+        cases = [c for c in links[row.id] if c.status == "pending" and "故障案例" in c.sources]
+        model = None
+        if not edit and len(cases) == 1 and len(rows) == 1 and row.origin == "私聊":
+            found = re.match(r"^(KTR\d{0,3}|KTPocket) 出现", cases[0].question)
+            if found and row.product == "机型待确认" and not (draft and draft.model_name):
+                model = found[1]
         result.append(
             dict(
                 revision=edit.revision if edit else 0,
@@ -82,6 +88,13 @@ async def gaps(db, tenant):
                 )
                 if edit
                 else dict(
+                    model=model,
+                    answer=draft.answer if draft else "",
+                    note=cases[0].note,
+                    evidence=[],
+                )
+                if model
+                else dict(
                     model=draft.model_name,
                     answer=draft.answer,
                     note=draft.note,
@@ -91,7 +104,7 @@ async def gaps(db, tenant):
                 else None,
                 id=row.id,
                 question=edit.question if edit else row.question,
-                product=row.product,
+                product=model or row.product,
                 origin=row.origin,
                 count=len(rows),
                 weak=any(c.status == "pending" for c in related.values()),

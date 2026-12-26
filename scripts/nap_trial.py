@@ -109,6 +109,7 @@ async def listen(friend_test=None):
 async def lifespan(app):
     from erp_agent.api.v1.ark_health import monitor_ark
     from erp_agent.learning.demand import monitor_demands
+    from erp_agent.learning.fault_worker import monitor as monitor_cases
     from erp_agent.learning.gap_worker import run_gap_worker
     from erp_agent.learning.product_focus import monitor
     from erp_agent.learning.thread_worker import run_reviews
@@ -125,6 +126,7 @@ async def lifespan(app):
         tasks.append(asyncio.create_task(run_reviews(get_settings())))
         tasks.append(asyncio.create_task(monitor(get_settings())))
         tasks.append(asyncio.create_task(run_gap_worker(get_settings())))
+        tasks.append(asyncio.create_task(monitor_cases(get_settings(), configuration(), LAB)))
         tasks.append(asyncio.create_task(monitor_demands(get_settings())))
     try:
         yield

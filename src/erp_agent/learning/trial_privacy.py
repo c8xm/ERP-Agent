@@ -65,7 +65,7 @@ def outbound(purpose: str, prompt: str) -> str | None:
         elif purpose == "learning" and set(payload) == {"q", "a"}:
             fields = [payload["q"], payload["a"]]
         elif (
-            purpose in ("chat", "faq_pick")
+            purpose in ("chat", "faq_pick", "case_review")
             and set(payload) == {"question", "knowledge"}
             and isinstance(payload["knowledge"], list)
             and len(payload["knowledge"]) <= 2
