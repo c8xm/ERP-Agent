@@ -3,6 +3,29 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const {check} = require('../scripts/nap_friend.cjs')
 
+test('smart replies use only previously scoped answers or human receipt',async t=>{
+  const now=Math.floor(Date.now()/1000),key='12345678-1234-1234-1234-123456789012'
+  const grant={account:'100001',peer:'200002',code:'ABCDEF',start:now-1,until:now+60,mode:'smart',
+    answers:{[key]:'您好，我是 KTR 客服助手。测试答案。'}}
+  const sent=[]
+  t.mock.method(fs,'writeFileSync',()=>{})
+  async function mock(action,params){
+    if(action==='get_login_info')return {user_id:100001}
+    if(action==='get_friend_list')return [{user_id:200002}]
+    assert.equal(action,'send_private_msg')
+    assert.equal(params.user_id,200002)
+    sent.push(params.message[0].data.text)
+    return {message_id:sent.length}
+  }
+  await assert.rejects(check('ack',grant,grant.account,mock,now))
+  await assert.rejects(check('answer',grant,grant.account,mock,now,'arbitrary'))
+  await check('answer',grant,grant.account,mock,now,key)
+  await check('handoff',grant,grant.account,mock,now)
+  assert.equal(sent.length,2)
+  assert.equal(sent[0],grant.answers[key])
+  assert.match(sent[1],/转交人工/)
+})
+
 test('only one fixed acknowledgement to the verified friend', async t=>{
   const now=Math.floor(Date.now()/1000)
   const grant={account:'100001',peer:'200002',code:'ABCDEF',start:now-2,until:now+60}

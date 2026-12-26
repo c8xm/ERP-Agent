@@ -11,11 +11,12 @@ ARK_URL = "https://ark.cn-beijing.volces.com/api/v3"
 
 def scrub(value: str) -> str:
     text = unicodedata.normalize("NFKC", value)
+    text = re.sub(r"^测试[A-Z]{6}(?:\s+|$)", "", text)
     text = "".join(c for c in text if unicodedata.category(c) != "Cf")
     text = redact_pii(text).redacted_text
     text = re.sub(r"(?i)(?:https?://|www\.)\S+|@[^\s,。!?]+", "[隐藏]", text)
     text = re.sub(
-        r"(?i)(?:收货地址|地址|收件人|联系人|姓名|我是|我叫|昵称|群名片|群号|"
+        r"(?i)(?:收货地址|地址|收件人|联系人(?!工客服(?:[？?。！!，,]|$))|姓名|我是|我叫|昵称|群名片|群号|"
         r"微信|手机号|电话|联系我|QQ号?|wx号?|微信号|账号|验证码|密码|密钥|token)"
         r"\s*[:：]?[^\n,。;!?]*",
         "[隐藏]",

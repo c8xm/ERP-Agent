@@ -13,7 +13,7 @@ type Row = { id:string; question:string; answer:string; status:string; score?:nu
   needs_human?:boolean; human_reason?:string; qq_number?:string; qq_label?:string; created_at?:string;
   confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[] };
 type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number; trial_doubao?:boolean;
-  friend_test?:{state:string;peer:string;until:number;receipt?:string|null}|null;
+  friend_test?:{state:string;peer:string;until:number;receipt?:string|null;results?:Record<string,string>}|null;
   documents:number; unanswered:[string,number][]; tokens:number; cost:number|null };
 type Version = {id:string; version:number; item:string; reviewer:string; created_at:string};
 type Watch = {state:string; view:string|null; bound:boolean; result:string|null;
@@ -149,6 +149,8 @@ export default function CustomerService(){
       {trial&&<p className="w-full text-sm text-teal-800">群聊只学习，普通私聊只生成草稿。群友回答需审核后才能使用。</p>}
       {trial&&stats?.friend_test&&<p role="status" className="w-full rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
         好友尾号 {stats.friend_test.peer} · {{
+          smart:"客服测试中，知识回答和转人工各限一次，截止 "+new Date(stats.friend_test.until*1000).toLocaleTimeString("zh-CN"),
+          ended:"本轮客服测试已结束",
           armed:"仅匹配测试口令后回复一次，截止 "+new Date(stats.friend_test.until*1000).toLocaleTimeString("zh-CN"),
           claimed:"已锁定本次测试，等待回执，不会重复发送",
           acknowledged:"发送接口已确认"+(stats.friend_test.receipt?" · 消息编号 "+stats.friend_test.receipt:"")+"，不代表对方已读",
@@ -162,7 +164,13 @@ export default function CustomerService(){
           unknown:"未确认发送结果，已停止重试",
           expired:"测试时间已结束"
         }[stats.friend_test.state]}
+        {stats.friend_test.results&&Object.entries(stats.friend_test.results).map(([kind,value])=>
+          <span className="block" key={kind}>{kind==="answer"?"知识回答":"转人工"} · {/^-?\d+$/.test(value)?"发送回执 "+value:value==="sending"?"等待回执":"未确认送达，请人工核查，勿重发"}</span>)}
       </p>}
+      {trial&&tasks.length>0&&<button type="button" role="alert" className="w-full rounded-xl border border-orange-300 bg-orange-50 p-3 text-left font-medium text-orange-950"
+        onClick={()=>{setTab(0);setOnlyHuman(true);choose(tasks[0])}}>
+        待人工回复 {tasks.length} 条 · {tasks[0].qq_label||"客户"} {tasks[0].qq_number} · {tasks[0].human_reason} · 查看待办
+      </button>}
       <label className="text-sm w-full sm:w-40">租户<input className={field} required value={tenant}
         onChange={e=>{reset();setTenant(e.target.value)}}/></label>
       <label className="text-sm w-full sm:w-72">管理密钥<input className={field} type="password" required autoComplete="off"

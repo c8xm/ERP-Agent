@@ -82,6 +82,7 @@ def normalized(text):
 def blocked(text):
     value = unicodedata.normalize("NFKC", text)
     compact = re.sub(r"[\s\u200b-\u200f\ufeff]+", "", value)
+    compact = re.sub(r"(怎么|如何)联系人工客服(?=[?。!]|$)", r"\1联系客服", compact)
     return bool(sensitive(compact) or BLOCK.search(compact) or scrub(text) != value)
 
 
@@ -124,6 +125,10 @@ async def plan(db, tenant, text, *, group=False, mentioned=False, plain=True):
     doc = matches[0]
     if re.search("固件|刷机", doc.content):
         return Plan("draft", "答案涉及固件或刷机，仅提供草稿")
-    if blocked(doc.content) or len(doc.content) > 500 or not reusable(doc.title, doc.content):
+    if (
+        blocked(doc.content.removesuffix("请勿发送密码或验证码。"))
+        or len(doc.content) > 500
+        or not reusable(doc.title, doc.content)
+    ):
         return Plan("human", "答案不适合直接发送，需人工确认")
     return Plan("match", "唯一命中已审核问答", doc.content, doc.id)

@@ -1,4 +1,4 @@
-// Only the fixed test acknowledgement can leave the container.
+// Send only a fixed acknowledgement, a scoped approved answer or a fixed handoff.
 const fs = require('node:fs')
 const locks='/run/nap-study/friend-locks/'
 
@@ -17,20 +17,29 @@ function probe() {
 }
 const answer = '【客服收发测试】已收到你的测试口令，小号自动回复成功。本次测试结束。'
 
-async function check(action, grant, owner, request, now) {
+async function check(action, grant, owner, request, now, document) {
   const {account,peer,code,start,until} = grant
+  const smart=grant.mode==='smart'
+  const allowed=smart?['verify','answer','handoff']:['verify','ack']
   if (owner!==account || peer===owner || typeof peer!=='string' || !/^[1-9]\d{4,11}$/.test(peer) ||
       !/^[A-Z]{6}$/.test(code) || !Number.isSafeInteger(start) || !Number.isSafeInteger(until) ||
-      until-start>1800 || now<start || now>=until || !['verify','ack'].includes(action)) throw Error('scope')
+      until-start>1800 || now<start || now>=until || !allowed.includes(action)) throw Error('scope')
+  let text=answer
+  if(action==='answer'){
+    if(!/^[0-9a-f-]{36}$/.test(document) || !Object.hasOwn(grant.answers,document))throw Error('scope')
+    text=grant.answers[document]
+    if(typeof text!=='string'||!text.startsWith('您好，我是 KTR 客服助手。')||text.length>560)throw Error('scope')
+  }
+  if(action==='handoff')text='您好，我是 KTR 客服助手。这个问题需要进一步核实，已转交人工客服。请勿发送密码或验证码。'
   if (String((await request('get_login_info',{})).user_id)!==account) throw Error('account')
   const list = await request('get_friend_list',{})
   if (!list.some(f=>!f.bot && !f.is_bot && String(f.user_id)===peer)) throw Error('not_friend')
   if (action==='verify') return 'verified'
   if (Date.now()/1000>=until) throw Error('expired')
-  claim('ack-'+code)
+  claim(action+'-'+code)
   let res
   try {
-    res=await request('send_private_msg',{user_id:Number(peer),message:[{type:'text',data:{text:answer}}]})
+    res=await request('send_private_msg',{user_id:Number(peer),message:[{type:'text',data:{text}}]})
   } catch(e) {
     throw Error(/^api_-?\d+$/.test(e.message)?'rejected':'unknown')
   }
@@ -48,9 +57,12 @@ async function main() {
   const owner=cfg.match(/^qq = "(\d+)"/m)[1]
   const token=cfg.match(/^token = "([a-f0-9]{64})"/m)[1]
   const grant=JSON.parse(fs.readFileSync('/friend-test/grant.json','utf8'))
-  if(process.argv[2]==='ack' && (grant.code!==process.argv[3] ||
+  const action=process.argv[2]
+  if(!['verify','ack','answer','handoff'].includes(action))throw Error('scope')
+  const suffix=action==='ack'?'':'-'+action
+  if(action!=='verify' && (grant.code!==process.argv[3] ||
       !/^[A-Z]{6}$/.test(grant.code) ||
-      fs.readFileSync('/friend-test/'+grant.code+'.result','utf8')!=='claimed')) throw Error('scope')
+      fs.readFileSync('/friend-test/'+grant.code+suffix+'.result','utf8')!=='claimed')) throw Error('scope')
   async function request(action,params) {
     const res=await fetch('http://127.0.0.1:18376/',{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),
@@ -62,7 +74,7 @@ async function main() {
     if(reply.retcode!==0 || reply.status!=='ok') throw Error('api_'+Number(reply.retcode))
     return reply.data
   }
-  console.log(await check(process.argv[2],grant,owner,request,Math.floor(Date.now()/1000)))
+  console.log(await check(action,grant,owner,request,Math.floor(Date.now()/1000),process.argv[4]))
 }
 module.exports={check}
 if(require.main===module) main().catch(e=>{

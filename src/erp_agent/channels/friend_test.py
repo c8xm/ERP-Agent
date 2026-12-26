@@ -50,6 +50,24 @@ class FriendTest:
                 return None
             path = self.folder / (code + ".result")
             state = "armed" if grant["start"] <= time.time() < grant["until"] else "expired"
+            if grant.get("mode") == "smart":
+                results = {}
+                for kind in ("answer", "handoff"):
+                    marker = self.folder / (code + "-" + kind + ".result")
+                    if marker.exists():
+                        value = marker.read_text(encoding="utf8")
+                        status, ref = parse_result(value)
+                        results[kind] = ref or (
+                            "sending"
+                            if value == "claimed" and time.time() - marker.stat().st_mtime < 45
+                            else status
+                        )
+                return dict(
+                    state="smart" if state == "armed" and len(results) < 2 else "ended",
+                    results=results,
+                    peer=grant["peer"][-4:],
+                    until=grant["until"],
+                )
             receipt = None
             if path.exists():
                 state = path.read_text(encoding="utf8")
@@ -63,7 +81,7 @@ class FriendTest:
         except (TypeError, ValueError, KeyError, OSError):
             return None
 
-    def dispatch(self, code):
+    def dispatch(self, code, action="ack", document="-"):
         try:
             result = subprocess.run(
                 [
@@ -78,8 +96,9 @@ class FriendTest:
                     "nap",
                     "node",
                     "/friend.cjs",
-                    "ack",
+                    action,
                     code,
+                    document,
                 ],
                 cwd=self.lab,
                 stdin=subprocess.DEVNULL,
@@ -148,8 +167,19 @@ class FriendTest:
                 or until - start > 1800
                 or len(parts) != 1
                 or parts[0]["type"] != "text"
-                or parts[0]["data"]["text"].strip() != "测试" + code
             ):
+                return None
+            text = parts[0]["data"]["text"].strip()
+            if grant.get("mode") == "smart":
+                from erp_agent.channels.smart_friend import respond
+
+                prefix = "测试" + code + " "
+                if not text.startswith(prefix) or not text[len(prefix) :].strip():
+                    return None
+                if await muted(db, msg):
+                    return "silenced"
+                return await respond(self, db, msg, grant, text[len(prefix) :].strip())
+            if text != "测试" + code:
                 return None
             if await muted(db, msg):
                 return "silenced"
