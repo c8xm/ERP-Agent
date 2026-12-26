@@ -71,6 +71,12 @@ def assess_all(rows):
     return {
         r.id: assess(r)
         if counts[identity(r.question)] == 1
-        else {"group": "单独核实", "reason": "同题有多个版本，请逐条核对", "links": []}
+        else {
+            "group": "单独核实"
+            if r.answer.strip() and (r.note or "").startswith("日常咨询")
+            else "其他待审",
+            "reason": "同题有多个版本，请逐条核对",
+            "links": [],
+        }
         for r in rows
     }

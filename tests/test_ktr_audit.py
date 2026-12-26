@@ -72,3 +72,15 @@ async def test_offline_replay(db_session, monkeypatch):
     )
     assert [r["correct"] for r in results] == [False, True, True]
     assert not await db_session.scalar(select(Candidate))
+
+
+def test_unrelated_conflicts_stay_out_of_daily_counts():
+    from erp_agent.learning.ktr_evidence import assess_all
+
+    rows = [
+        SimpleNamespace(id=i, question="同题", answer="有答案", note=note)
+        for i, note in enumerate(["历史", "日常咨询"])
+    ]
+    checks = assess_all(rows)
+    assert checks[0]["group"] == "其他待审"
+    assert checks[1]["group"] == "单独核实"
