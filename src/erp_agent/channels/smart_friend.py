@@ -15,6 +15,7 @@ from erp_agent.channels.approved_reply import blocked, normalized, published, qu
 from erp_agent.channels.delivery_policy import muted
 from erp_agent.core.config import get_settings
 from erp_agent.db.models import ConversationTurn, ReplyDraft
+from erp_agent.learning.faq import compatible, identity, intent
 from erp_agent.learning.trial_privacy import scrub
 from erp_agent.llm import OpenAIProvider
 
@@ -29,10 +30,10 @@ async def catalog(db):
     rows = list(
         (await db.scalars(published(TENANT).execution_options(populate_existing=True))).unique()
     )
-    counts = Counter(normalized(d.title) for d in rows)
+    counts = Counter(identity(d.title) for d in rows)
     data = {}
     for doc in rows:
-        if counts[normalized(doc.title)] == 1 and qualified(doc):
+        if counts[identity(doc.title)] == 1 and qualified(doc):
             data[doc.id] = dict(question=doc.title, answer=GREETING + doc.content)
     return data
 
@@ -76,11 +77,15 @@ async def route(db, question, docs, model):
     ):
         return None, "敏感或复杂问题，需人工核实", 0.0
     ranked = []
-    exact = [k for k, v in docs.items() if normalized(v["question"]) == normalized(question)]
+    exact = [k for k, v in docs.items() if identity(v["question"]) == identity(question)]
     if len(exact) == 1:
         return exact[0], "审核原文精确匹配 · 本地", 1.0
+    if exact or intent(question):
+        return None, "同义问题缺少唯一已审核答案", 0.0
     for key, item in docs.items():
         title = item["question"]
+        if not compatible(question, title):
+            continue
         generic = (
             seeking
             and contact(title)

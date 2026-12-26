@@ -13,6 +13,7 @@ from erp_agent.channels.delivery_policy import sensitive
 from erp_agent.core.config import get_settings
 from erp_agent.db.base import utcnow
 from erp_agent.db.models import Candidate, ConversationTurn, RawMessage
+from erp_agent.learning.faq import attach, equivalent
 from erp_agent.learning.pii_redactor import is_static_knowledge_candidate, redact_pii
 from erp_agent.learning.rag_store import compute_deterministic_embedding, cosine_similarity
 from erp_agent.llm import OpenAIProvider
@@ -172,7 +173,24 @@ class SelfLearningPipeline:
         if obj is None:
             obj = next((x for x in self.db.new if isinstance(x, Candidate) and x.id == key), None)
         if obj:
-            obj.sources = list(dict.fromkeys(obj.sources + refs))
+            attach(obj, refs)
+            return
+        rows = (
+            await self.db.scalars(select(Candidate).where(Candidate.tenant_id == report.tenant_id))
+        ).all()
+        if duplicate := equivalent(
+            [
+                *rows,
+                *(
+                    x
+                    for x in self.db.new
+                    if isinstance(x, Candidate) and x.tenant_id == report.tenant_id
+                ),
+            ],
+            q,
+            a,
+        ):
+            attach(duplicate, refs)
             return
         self.db.add(
             Candidate(

@@ -37,6 +37,7 @@ export default function CustomerService(){
   useEffect(()=>{if(new URLSearchParams(window.location.search).get("trial")==="1")setTenant("nap-trial")},[]);
   const [stats,setStats]=useState<Stats>(),[drafts,setDrafts]=useState<Row[]>([]);
   const [reviews,setReviews]=useState<Row[]>([]),[versions,setVersions]=useState<Version[]>([]);
+  const [reviewQuery,setReviewQuery]=useState(""),[missingOnly,setMissingOnly]=useState(false);
   const [tab,setTab]=useState(0), [focus,setFocus]=useState<Row>();
   const [q,setQ]=useState(""),[a,setA]=useState(""),[message,setMessage]=useState("");
   const [busy,setBusy]=useState(false);
@@ -91,7 +92,11 @@ export default function CustomerService(){
     }catch{setMessage("绑定操作失败，请核对号码、排除名单、窗口和草稿模式，再重试。")}
     finally{setBusy(false)}
   }
-  const list=tab===0?(onlyHuman?tasks:drafts):reviews;
+  const fold=(s:string)=>s.normalize("NFKC").toLowerCase().replace(/[\s?!。-]/g,"");
+  const visible=(items:Row[])=>items.filter(r=>(!missingOnly||!r.answer.trim())&&
+    (!reviewQuery.trim()||[r.question,r.answer,r.note,...(r.sources||[])].some(x=>fold(x||"").includes(fold(reviewQuery)))));
+  const list=tab===0?(onlyHuman?tasks:drafts):visible(reviews);
+  const conflicts=tab===1&&focus?reviews.filter(r=>r.id!==focus.id&&fold(r.question)===fold(focus.question)&&r.answer!==focus.answer):[];
   function choose(row?:Row){
     setFocus(row);setQ(row?.question||"");setA(row?.answer||"");
   }
@@ -110,7 +115,7 @@ export default function CustomerService(){
       if(path) await api(path,body||{});
       const [d,r,s,v,t]=await Promise.all(["drafts","reviews","drafts/metrics","reviews/versions","drafts?pending_human=true"].map(p=>api(p)));
       setDrafts(d);setReviews(r);setStats(s);setVersions(v);setTasks(t);
-      choose((tab===0?(onlyHuman?t:d):r)[0]);setMessage(path?"已保存":"已同步");
+      choose((tab===0?(onlyHuman?t:d):visible(r))[0]);setMessage(path?"已保存":"已同步");
     }catch(error){setMessage(error instanceof Error?error.message:"无法连接本机服务")}
     finally{setBusy(false)}
   }
@@ -227,7 +232,7 @@ export default function CustomerService(){
         onClick={()=>{setTab(0);setOnlyHuman(true);choose(tasks[0])}}>人工待办 {tasks.length}{tasks.length===200?"+":""}</button>
       {["会话 "+drafts.length,"知识审核 "+reviews.length,"未命中 Top 20","知识版本"].map((label,i)=>
       <button key={i} aria-pressed={!onlyHuman&&i===tab} className={!onlyHuman&&tab===i?primary:plain}
-        onClick={()=>{setOnlyHuman(false);setTab(i);choose((i===0?drafts:reviews)[0])}}>{label}</button>)}</nav>
+        onClick={()=>{setOnlyHuman(false);setTab(i);choose((i===0?drafts:visible(reviews))[0])}}>{label}</button>)}</nav>
     {stats&&tab===1&&tenant==="default"&&<section className="mb-4 rounded-xl border border-teal-200 bg-teal-50 p-5">
       <h2 className="font-semibold">直接学习当前 QQ 页</h2>
       <p className="my-3 text-sm text-slate-700">在 QQ 打开一段完整问答。只读当前页，不切换聊天、不回复。换页后可以再次提取。</p>
@@ -247,12 +252,24 @@ export default function CustomerService(){
       <p className="text-slate-600 mt-2 text-sm">使用本机 .env 中的 INTERNAL_API_KEY，密钥只在本页内存中使用。</p></div>:
     tab<2?<section className="grid md:grid-cols-[320px_1fr] bg-white rounded-xl border overflow-hidden min-h-96">
       <aside className="md:border-r max-h-72 md:max-h-[65vh] overflow-auto">
+        {tab===1&&<div className="sticky top-0 bg-white p-3 space-y-2 border-b">
+          <input className={field} aria-label="搜索待审核知识" placeholder="机型、问法、答案或来源" value={reviewQuery} onChange={e=>setReviewQuery(e.target.value)}/>
+          <label className="text-sm"><input type="checkbox" checked={missingOnly} onChange={e=>setMissingOnly(e.target.checked)}/> 只看待补充</label>
+          <span className="ml-3 text-sm">{list.length} / {reviews.length} 条</span>
+          {focus&&!list.includes(focus)&&!list.some(r=>r.id===focus.id)&&<p className="text-xs text-amber-800">当前编辑项不在结果中，请点选左侧问题。</p>}
+        </div>}
         {tab===1&&!trial&&<button disabled={busy} className={plain+" m-3"} onClick={()=>refresh("learning/run")}>提取候选问答</button>}
         {list.map(row=><button key={row.id} onClick={()=>choose(row)} className={"block w-full text-left p-4 border-b hover:bg-slate-50 "+(focus?.id===row.id?"bg-teal-50 border-l-4 border-l-teal-700":"")}>
           <span className="text-xs text-teal-800">{names[row.status]||row.status} · {row.adapter||row.sources?.find(s=>s.startsWith("历史")||s==="群友回答"||s==="故障案例")||"人工证据"}</span>
           {row.needs_human&&<span className="block truncate mt-1 text-sm text-amber-900">{row.qq_label||"待核实名称"} · {row.qq_number||"号码未提供"}</span>}
           <span className="block truncate mt-1 text-sm font-medium">{row.question}</span></button>)}</aside>
       {focus?<div className="p-5 md:p-7 space-y-4 min-w-0">
+        {tab===1&&focus.note&&!focus.sources?.includes("故障案例")&&<p className="text-sm text-teal-800">{focus.note}</p>}
+        {tab===1&&focus.sources?.filter(s=>s.startsWith("同义问法")).map(s=><p className="text-sm" key={s}>{s}</p>)}
+        {conflicts.length>0&&<section className="rounded-xl bg-amber-50 text-amber-950 p-4">
+          <strong>同题有不同答复，请核对适用版本再批准</strong>
+          {conflicts.map(r=><p className="mt-2" key={r.id}>{r.answer||"待补充"}</p>)}
+        </section>}
         {trial&&tab===1&&focus.sources?.includes("故障案例")&&<section className="rounded-xl p-4 bg-teal-50 text-teal-950 break-words">
           <strong>故障案例 · {focus.answer?"方案待审核":"待补充有效方案"}{focus.sources.includes("测试会话")?" · 测试会话":""}</strong>
           <p className="mt-2">{focus.note}</p>

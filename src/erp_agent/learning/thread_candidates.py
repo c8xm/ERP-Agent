@@ -7,6 +7,7 @@ import re
 from sqlalchemy import select
 
 from erp_agent.db.models import Candidate
+from erp_agent.learning.faq import attach, equivalent
 from erp_agent.learning.group_study import TRUST, aware
 from erp_agent.learning.group_triage import CATEGORIES, TENANT
 from erp_agent.learning.pipeline import reusable
@@ -84,7 +85,7 @@ async def stage(db, rows, manifest):
     for selection in manifest["selected"]:
         sources, source, confidence = verify(rows, selection)
         q, answers, title, reply, product, category = selection
-        if any(set(sources).issubset(set(x.sources)) or x.question == title for x in existing):
+        if any(set(sources).issubset(set(x.sources)) for x in existing):
             continue
         if any(rows[i][1].candidate_id or rows[i][1].question_id for i in [q, *answers]):
             raise ValueError("Already paired")
@@ -98,8 +99,15 @@ async def stage(db, rows, manifest):
             status="pending",
             confidence=confidence,
         )
-        db.add(candidate)
-        existing.append(candidate)
+        if duplicate := equivalent(existing, title, reply):
+            attach(duplicate, sources)
+            key = duplicate.id
+        elif any(x.id == key for x in existing):
+            continue
+        else:
+            db.add(candidate)
+            existing.append(candidate)
+            count += 1
         question = rows[q][1]
         question.kind = "Q"
         question.summary = title
@@ -114,6 +122,5 @@ async def stage(db, rows, manifest):
             answer.category = category
             answer.question_id = question.id
             answer.candidate_id = key
-        count += 1
     await db.commit()
     return count

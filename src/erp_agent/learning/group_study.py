@@ -9,6 +9,7 @@ from sqlalchemy import exists, select
 from erp_agent.db.base import utcnow
 from erp_agent.db.models import Candidate, RawMessage
 from erp_agent.db.models import GroupInsight as Insight
+from erp_agent.learning.faq import attach, equivalent
 from erp_agent.learning.group_triage import TENANT, Tag, classify, safe_line
 from erp_agent.learning.pipeline import reusable
 from erp_agent.llm import OpenAIProvider
@@ -82,6 +83,11 @@ async def link(db, row, item, q, answer):
     item.question_id = q.id
     item.candidate_id = key
     item.product, item.category = q.product, q.category
+    rows = await db.scalars(select(Candidate).where(Candidate.tenant_id == TENANT))
+    if duplicate := equivalent(rows, q.summary, answer):
+        attach(duplicate, [q.id, row.id])
+        item.candidate_id = duplicate.id
+        return
     if not await db.get(Candidate, key):
         db.add(
             Candidate(

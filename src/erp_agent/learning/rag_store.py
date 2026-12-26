@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from erp_agent.core.config import get_settings
 from erp_agent.db.models import KnowledgeDocument, KnowledgeEmbedding
 from erp_agent.learning.embeddings import Encoder
+from erp_agent.learning.faq import compatible, intent
 from erp_agent.learning.pii_redactor import redact_pii
 
 _TOKEN_RE = re.compile(r"[\u4e00-\u9fff]|[a-zA-Z0-9]+")
@@ -158,6 +159,23 @@ class KnowledgeRAGStore:
         top_k: int = 5,
         min_score: float = 0.05,
     ) -> list[KnowledgeHit]:
+        stmt = select(KnowledgeDocument).where(
+            KnowledgeDocument.tenant_id == tenant_id,
+            KnowledgeDocument.source_type.in_(("manual", "approved")),
+            KnowledgeDocument.is_active.is_(True),
+        )
+        if category:
+            stmt = stmt.where(KnowledgeDocument.category == category)
+        if target := intent(query):
+            matches = [
+                doc for doc in await self._session.scalars(stmt) if intent(doc.title) == target
+            ]
+            if len(matches) != 1 or top_k <= 0 or min_score > 1:
+                return []
+            doc = matches[0]
+            return [
+                KnowledgeHit(doc.id, doc.title, doc.content, doc.category, doc.source_type, 1.0)
+            ]
         try:
             query_vec = await self.encoder.embed(query)
         except (
@@ -171,14 +189,6 @@ class KnowledgeRAGStore:
         ):
             return []
 
-        stmt = select(KnowledgeDocument).where(
-            KnowledgeDocument.tenant_id == tenant_id,
-            KnowledgeDocument.source_type.in_(("manual", "approved")),
-            KnowledgeDocument.is_active.is_(True),
-        )
-        if category:
-            stmt = stmt.where(KnowledgeDocument.category == category)
-
         stmt = stmt.outerjoin(
             KnowledgeEmbedding,
             (KnowledgeEmbedding.document_id == KnowledgeDocument.id)
@@ -189,6 +199,8 @@ class KnowledgeRAGStore:
         scored: list[KnowledgeHit] = []
         q_lower = query.lower().strip()
         for doc, vector in docs:
+            if not compatible(query, doc.title):
+                continue
             if vector is None:
                 if get_settings().embedding_provider != "deterministic":
                     continue

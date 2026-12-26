@@ -10,6 +10,7 @@ from sqlalchemy import select
 from erp_agent.channels.delivery_policy import sensitive
 from erp_agent.channels.ingestion import ids
 from erp_agent.db.models import Candidate, KnowledgeDocument, KnowledgeVersion
+from erp_agent.learning.faq import identity
 from erp_agent.learning.pipeline import reusable
 from erp_agent.learning.trial_privacy import scrub
 
@@ -126,7 +127,9 @@ async def plan(db, tenant, text, *, group=False, mentioned=False, plain=True):
     if not 4 <= len(question) <= 255 or "\n" in question:
         return Plan("draft", "问题过短或含多条消息，保留草稿")
     matches = [
-        d for d in (await db.scalars(published(tenant))).unique() if normalized(d.title) == question
+        d
+        for d in (await db.scalars(published(tenant))).unique()
+        if identity(d.title) == identity(question)
     ]
     if not matches:
         return Plan("draft", "未精确命中已审核的有效问答，保留草稿")
