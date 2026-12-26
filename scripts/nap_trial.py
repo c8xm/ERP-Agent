@@ -160,7 +160,14 @@ def make_app(*, doubao=False):
     cfg.learning_raw_retention_days = 1
     from fastapi.responses import JSONResponse
 
-    from erp_agent.api.v1 import ark_health, drafts, group_report, product_gaps, reviews
+    from erp_agent.api.v1 import (
+        ark_health,
+        drafts,
+        group_report,
+        product_gaps,
+        reply_preview,
+        reviews,
+    )
     from erp_agent.core.exceptions import ERPAgentError
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -173,6 +180,7 @@ def make_app(*, doubao=False):
     app.state.health = TrialHealth(LAB, configuration, audit_login)
     app.include_router(app.state.health.router(), prefix="/api/v1")
     app.include_router(ark_health.router, prefix="/api/v1")
+    app.include_router(reply_preview.router, prefix="/api/v1")
 
     @app.exception_handler(ERPAgentError)
     async def domain_error(request, exc):

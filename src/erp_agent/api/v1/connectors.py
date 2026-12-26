@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from erp_agent.adapters.channels.onebot_v11 import OneBotV11Adapter
 from erp_agent.adapters.erp.builtin.connector import BuiltInERPConnector
 from erp_agent.api.deps import get_tenant_id, require_internal_auth
+from erp_agent.channels.approved_reply import plan
 from erp_agent.channels.delivery_policy import persist_silence
 from erp_agent.channels.guards import HumanTakeoverGuard
 from erp_agent.channels.ingestion import ids, ingest
@@ -39,6 +40,8 @@ def _get_onebot_orchestrator(adapter: OneBotV11Adapter, settings: Settings) -> C
     global _shared_onebot_orchestrator
     if _shared_onebot_orchestrator is None:
         _shared_onebot_orchestrator = ChannelOrchestrator(
+            faq_policy=plan,
+            allow_faq_delivery=True,
             silence_guard=shared_silence_guard,
             debounce_seconds=settings.channel_debounce_seconds,
             erp_factory=lambda s: BuiltInERPConnector(session=s),
@@ -196,6 +199,7 @@ async def onebot_v11_auto_reply_event(
     raw_body = await request.body()
     adapter = OneBotV11Adapter(
         api_url=settings.onebot_api_url,
+        expected_account=settings.qq_auto_account,
         access_token=settings.onebot_access_token,
         webhook_secret=settings.onebot_webhook_secret,
         group_require_at=settings.onebot_group_require_at,
@@ -203,6 +207,9 @@ async def onebot_v11_auto_reply_event(
     )
     if not adapter.verify_webhook(dict(request.headers), raw_body):
         raise UnauthorizedError("Invalid OneBot v11 X-Signature.")
+
+    if settings.auto_reply_enabled and settings.qq_reply_mode == "auto":
+        immediate = False
 
     payload: dict[str, Any] = await request.json()
     ignore, reason = adapter.should_ignore_event(payload)

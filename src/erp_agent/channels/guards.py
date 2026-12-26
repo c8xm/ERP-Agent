@@ -98,6 +98,11 @@ class AggregatedMessage:
     merged_text: str
     media_urls: list[str] = field(default_factory=list)
     message_ids: list[str] = field(default_factory=list)
+    plain: bool = True
+    mentioned: bool = False
+    event_time: int = 0
+    account: str = ""
+    friend: bool = False
 
 
 class MessageDebouncer:
@@ -171,6 +176,17 @@ class MessageDebouncer:
     def _merge(msgs: list[ChannelMessage]) -> AggregatedMessage:
         first = msgs[0]
         last = msgs[-1]
+        payload = last.raw_payload
+        segments = payload.get("message") or []
+        mentions = (
+            [
+                str((s.get("data") or {}).get("qq"))
+                for s in segments
+                if isinstance(s, dict) and s.get("type") == "at"
+            ]
+            if isinstance(segments, list)
+            else []
+        )
         texts = [m.text.strip() for m in msgs if m.text.strip()]
         media: list[str] = []
         for m in msgs:
@@ -188,4 +204,14 @@ class MessageDebouncer:
             merged_text="\n".join(texts),
             media_urls=media,
             message_ids=[m.external_message_id for m in msgs],
+            plain=len(msgs) == 1
+            and not payload.get("has_other")
+            and isinstance(segments, list)
+            and bool(segments)
+            and all(isinstance(s, dict) and s.get("type") in ("text", "at") for s in segments)
+            and (first.is_group or not mentions),
+            mentioned=bool(payload.get("self_id")) and mentions == [str(payload["self_id"])],
+            event_time=payload.get("time") if type(payload.get("time")) is int else 0,
+            account=str(payload.get("self_id") or ""),
+            friend=payload.get("sub_type") == "friend",
         )

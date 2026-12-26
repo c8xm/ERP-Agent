@@ -101,3 +101,15 @@ docker.exe --context desktop-linux compose -f data/nap-lab/compose.yaml up -d --
 费用优先使用 `LLM_INPUT_PER_MILLION` 和 `LLM_OUTPUT_PER_MILLION` 两项人民币单价。两者均未配置时，版本化 Doubao Seed 2.2 Turbo 文本请求按[方舟常规在线推理标价](https://docs.volcengine.com/docs/ark/model-pricing)估算，每百万 Token 输入 3 元、缓存命中 0.15 元、输出 15 元。仅有总量的旧记录按最低与最高单价展示参考范围，其他未知单价显示无法估算。优惠、套餐和实际扣款请核对平台账单。
 
 验证命令为 `uv run pytest tests/test_ark_health.py tests/test_trial_service.py` 和 `npm.cmd --prefix web run typecheck`。自动化测试使用模拟响应。
+
+## M40 自动回复预演与正式 OneBot 发送
+
+在项目目录运行 `uv run python scripts/nap_trial.py --doubao` 和 `npm.cmd --prefix web run dev`。打开 [小号工作台](http://127.0.0.1:3000/customer-service?trial=1)，在「自动回复预演」选择好友私聊、群聊单独 @ 或普通群聊，输入问题。预演接口 `GET /api/v1/reply-preview` 与 `POST /api/v1/reply-preview` 需要内部鉴权，只读取试用租户的知识，不调用模型、不写对话、不发送。新草稿详情显示策略原因。试用容器只接收消息，试用服务没有发送接口。
+
+匹配仅接受一条纯文本问题，忽略英文大小写、全半角和末尾问号等差异。必须唯一命中仍生效的知识版本，且对应候选已审核，问题和答案与审核内容一致。只使用审核原文。询价、订单、投诉、安全风险、隐私和多媒体等情况转人工。固件或刷机指导仅保留草稿。群聊未单独 @ 仅采集。历史导入和学习积压不触发发送。
+
+实际投递由独立的正式 ERP-Agent OneBot 11 入口 `POST /api/v1/channels/onebot/events` 处理。正式租户使用自己的已审核知识，不自动共享小号数据。需要支持签名事件、人工发言回传、登录账号查询和发送回执的 OneBot 服务。部署前验证 `message_sent` 含正确的目标会话，确保人工接管能触发静默。只允许在获得真实发送授权后开启。试用脚本无法通过修改开关变成正式发送端。
+
+正式环境需同时配置 `QQ_REPLY_MODE=auto`、`AUTO_REPLY_ENABLED=true`、`QQ_AUTO_ADAPTER=onebot_v11`、`QQ_AUTO_ACCOUNT`、内部及系统排除名单、OneBot 地址、访问令牌和 webhook 签名密钥。私聊仅限 `QQ_AUTO_PEERS` 中的好友，群聊仅限 `QQ_AUTO_GROUPS` 与 `QQ_ALLOWED_GROUP_IDS` 交集。名单均用英文逗号分隔并保存在本地。空名单禁止对应投递。使用数组类型消息段，事件需带 Unix 秒时间戳。30 秒前的消息不投递。正式自动模式强制防抖并在发送前复核知识版本、静默、冷却和账号。回执不明不自动重发。停用时恢复草稿配置并重启正式服务。
+
+运行 `uv run pytest tests/test_approved_reply.py tests/test_trial_service.py tests/test_nap_lab.py` 验证策略与模拟回执。真实发送和同号在线需要单独实测。

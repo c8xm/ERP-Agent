@@ -10,6 +10,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from erp_agent.agents.cs_agent import CSAgent
+from erp_agent.channels.approved_reply import allowed
 from erp_agent.channels.delivery_policy import (
     cooling_down,
     decide,
@@ -56,12 +57,16 @@ class ChannelOrchestrator:
         session_factory: Callable[[], Any],
         adapter_resolver: Callable[[str], BaseChannelAdapter],
         llm: Any | None = None,
+        faq_policy: Callable | None = None,
+        allow_faq_delivery: bool = False,
     ) -> None:
         self._silence_guard = silence_guard
         self._erp_factory = erp_factory
         self._session_factory = session_factory
         self._adapter_resolver = adapter_resolver
         self._llm = llm
+        self._faq_policy = faq_policy
+        self._allow_faq_delivery = allow_faq_delivery
         self._debouncer = MessageDebouncer(
             debounce_seconds=debounce_seconds,
             on_flush=self._process_aggregated,
@@ -140,6 +145,18 @@ class ChannelOrchestrator:
         async with self._session_factory() as session:
             if await muted(session, agg):
                 return InboundHandlingResult(status="silenced")
+            policy = None
+            if self._faq_policy:
+                policy = await self._faq_policy(
+                    session,
+                    agg.tenant_id,
+                    agg.merged_text,
+                    group=agg.is_group,
+                    mentioned=agg.mentioned,
+                    plain=agg.plain and not agg.media_urls,
+                )
+                if policy.decision == "ignore":
+                    return InboundHandlingResult(status="collected")
             erp = self._erp_factory(session)
             agent = CSAgent(
                 tenant_id=agg.tenant_id,
@@ -152,21 +169,48 @@ class ChannelOrchestrator:
                 )
                 and not agg.is_group,
             )
-            state = (
-                {}
-                if sensitive(agg.merged_text)
-                else await agent.run(
-                    platform=agg.platform,
-                    external_user_id=agg.external_user_id,
-                    user_text=agg.merged_text,
+            if policy and policy.decision == "match":
+                state = {
+                    "reply_text": policy.answer,
+                    "draft_source": "已审核问答原文",
+                    "static_hits": [
+                        {
+                            "id": policy.document,
+                            "content": policy.answer,
+                            "score": 1.0,
+                            "source_type": "approved",
+                        }
+                    ],
+                }
+            else:
+                state = (
+                    {}
+                    if sensitive(agg.merged_text) or (policy and policy.decision == "human")
+                    else await agent.run(
+                        platform=agg.platform,
+                        external_user_id=agg.external_user_id,
+                        user_text=agg.merged_text,
+                    )
                 )
-            )
             reply_text = str(state.get("reply_text") or "").strip()
             customer_profile = state.get("customer_profile")
             reply_text = redact_pii(reply_text).redacted_text
             if agg.is_group and (state.get("orders") or state.get("price_quotes")):
                 reply_text = ""
             status, score = decide(agg, state, reply_text)
+            if policy:
+                if policy.decision == "human":
+                    status = "handoff"
+                elif (
+                    policy.decision == "match"
+                    and self._allow_faq_delivery
+                    and allowed(agg, get_settings())
+                    and policy.answer == reply_text
+                    and status != "handoff"
+                ):
+                    status = "sending"
+                elif status == "sending":
+                    status = "draft"
             reason, reply_text = specialist_draft(agg, state, status, score, reply_text)
             if status == "sending":
                 # Never automatically forward a generated paraphrase or ERP context.
@@ -185,6 +229,7 @@ class ChannelOrchestrator:
                 suppressed_by_silence=False,
                 metadata_json={
                     "message_ids": agg.message_ids,
+                    "reply_policy": policy.reason if policy else None,
                     "adapter": agg.adapter_name,
                     "tools_called": state.get("tools_called", []),
                     "draft_source": state.get("draft_source")
@@ -211,10 +256,24 @@ class ChannelOrchestrator:
             await session.commit()
             receipt = None
             if status == "sending":
+                stale = False
+                if policy:
+                    session.expire_all()
+                    fresh = await self._faq_policy(
+                        session,
+                        agg.tenant_id,
+                        agg.merged_text,
+                        group=agg.is_group,
+                        mentioned=agg.mentioned,
+                        plain=agg.plain,
+                    )
+                    await session.refresh(turn)
+                    await session.refresh(draft)
+                    stale = fresh != policy or not allowed(agg, get_settings())
                 stopped, _ = await self._silence_guard.is_silenced(
                     agg.tenant_id, agg.platform, agg.conversation_id
                 )
-                if await cooling_down(session, agg, turn.id):
+                if stale or await cooling_down(session, agg, turn.id):
                     status = "draft"
                 elif stopped or await muted(session, agg):
                     status = "silenced"

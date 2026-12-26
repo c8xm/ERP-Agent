@@ -47,6 +47,7 @@ async def drafts(
             draft_source=t.metadata_json.get("draft_source") if not t.final_reply else None,
             status=d.status,
             needs_human=t.metadata_json.get("needs_human", False),
+            reply_policy=t.metadata_json.get("reply_policy"),
             human_reason=t.metadata_json.get("human_reason"),
             qq_label=t.metadata_json.get("qq_label"),
             qq_number=t.external_user_id

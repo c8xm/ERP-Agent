@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from erp_agent.adapters.channels.onebot_v11 import OneBotV11Adapter
 from erp_agent.adapters.erp.builtin.connector import BuiltInERPConnector
+from erp_agent.channels.approved_reply import plan
 from erp_agent.channels.guards import HumanTakeoverGuard
 from erp_agent.channels.ingestion import ids, ingest, references
 from erp_agent.channels.orchestrator import ChannelOrchestrator
@@ -54,6 +55,7 @@ class Trial:
             erp_factory=BuiltInERPConnector,
             session_factory=factory,
             adapter_resolver=no_delivery,
+            faq_policy=plan,
         )
 
     async def accept(self, event):

@@ -5,9 +5,11 @@ import GroupReport from "./GroupReport";
 import ProductGaps from "./ProductGaps";
 import TrialHealth from "./TrialHealth";
 import ArkHealth from "./ArkHealth";
+import ReplyPreview from "./ReplyPreview";
 import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from "lucide-react";
 
 type Row = { id:string; question:string; answer:string; status:string; score?:number; draft_source?:string;
+  reply_policy?:string;
   needs_human?:boolean; human_reason?:string; qq_number?:string; qq_label?:string; created_at?:string;
   confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[] };
 type Stats = { mode:string; total:number; auto:number; handoff:number; corrected:number; trial_doubao?:boolean;
@@ -187,6 +189,7 @@ export default function CustomerService(){
     </section>}
     {trial&&stats&&<TrialHealth secret={key}/>}
     {trial&&stats&&<ArkHealth secret={key}/>}
+    {trial&&stats&&<ReplyPreview key={key} secret={key} documents={stats.documents}/>}
     {trial&&stats&&<ProductGaps secret={key} onReview={async id=>{
       try{
         const pending:Row[]=await api("reviews");
@@ -239,6 +242,7 @@ export default function CustomerService(){
           <><button className={primary} disabled={!a} onClick={()=>navigator.clipboard.writeText(a).then(()=>setMessage("已复制，请在 QQ 核对后发送"),()=>setMessage("复制失败，请手动复制"))}><Clipboard size={16}/>复制回复</button>
           <button className={plain} disabled={busy||!a.trim()} onClick={()=>refresh("drafts/"+focus.id+"/feedback",{text:a})}>记录已人工发送的回复</button></>}</div>
         {trial&&<p className="text-sm text-teal-800">{tab===1?(focus.sources?.includes("人工补充")?"人工补充 · 待审核":focus.sources?.includes("豆包整理")?"豆包整理 · 待人工审核":"本地配对 · 待人工审核"):(focus.draft_source||"本地草稿或人工修订")}</p>}
+        {trial&&focus.reply_policy&&<p className="text-sm text-slate-600">自动回复预演 · {focus.reply_policy}</p>}
         <details className="text-sm text-slate-600 break-all"><summary>来源编号</summary>{(focus.sources||focus.evidence||[]).join(" / ")||"暂无引用"}</details>
       </div>:<div className="m-auto p-10 text-slate-500 text-center"><Inbox className="mx-auto mb-2"/>当前队列为空</div>}
     </section>:tab===2?<section><h2>近 7 日未命中问题</h2>

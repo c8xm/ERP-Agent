@@ -31,6 +31,7 @@ async def test_local_trial_has_no_egress_or_channels(monkeypatch, tmp_path):
             "product-gaps/demands",
             "trial-health",
             "ark-health",
+            "reply-preview",
             "trial-health/qr",
         ):
             assert (await c.get("/api/v1/" + path)).status_code == 401

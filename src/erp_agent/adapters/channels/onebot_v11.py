@@ -49,6 +49,7 @@ class OneBotV11Adapter(BaseChannelAdapter):
         self,
         *,
         api_url: str | None = None,
+        expected_account: str = "",
         access_token: str | None = None,
         webhook_secret: str = "",
         group_require_at: bool = True,
@@ -57,6 +58,7 @@ class OneBotV11Adapter(BaseChannelAdapter):
         recent_ai_message_ids: deque[str] | None = None,
     ) -> None:
         self._api_url = api_url.rstrip("/") if api_url else None
+        self._expected_account = expected_account
         self._access_token = access_token
         self._webhook_secret = webhook_secret
         self._group_require_at = group_require_at
@@ -183,7 +185,25 @@ class OneBotV11Adapter(BaseChannelAdapter):
         async with httpx.AsyncClient(
             timeout=self._timeout_seconds,
             transport=self._http_transport,
+            trust_env=False,
         ) as client:
+            if self._expected_account:
+                check = await client.post(
+                    f"{self._api_url}/get_login_info", headers=headers, json={}
+                )
+                info = check.json() if check.is_success else None
+                if (
+                    not isinstance(info, dict)
+                    or info.get("retcode") != 0
+                    or not isinstance(info.get("data"), dict)
+                    or str(info["data"].get("user_id")) != self._expected_account
+                ):
+                    return ChannelDeliveryReceipt(
+                        accepted=False,
+                        adapter_name=self.adapter_name,
+                        error="Account verification failed",
+                    )
+                body["auto_escape"] = True
             resp = await client.post(endpoint, headers=headers, json=body)
             if resp.is_success:
                 data = resp.json() if resp.content else {}

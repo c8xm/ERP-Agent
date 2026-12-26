@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     qq_reply_mode: Literal["observe", "draft", "auto"] = "draft"
     auto_reply_enabled: bool = False
     qq_auto_adapter: str = "qq_official"
+    qq_auto_account: str = ""
+    qq_auto_peers: str = ""
+    qq_auto_groups: str = ""
     rag_auto_threshold: float = Field(0.85, ge=0, le=1)
     qq_internal_ids: str = ""
     qq_system_ids: str = ""

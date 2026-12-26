@@ -33,7 +33,8 @@ if (process.argv[2] === 'read') {
         const message = e.message.filter(s => ['reply', 'at', 'text'].includes(s.type))
           .map(({type, data}) => ({type, data: {id:data.id, qq:data.qq, text:data.text}}))
         const line = JSON.stringify({user_id, self_id, message_id, message_type, group_id,
-          post_type, sub_type, time, message, sender: {nickname, card, bot, role}})
+          post_type, sub_type, time, message, has_other: message.length !== e.message.length,
+          sender: {nickname, card, bot, role}})
         if (Buffer.byteLength(line) > 60000) return res.writeHead(413).end()
         reader.write(line + '\n')
       }
