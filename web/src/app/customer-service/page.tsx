@@ -9,6 +9,7 @@ import ReplyPreview from "./ReplyPreview";
 import { Headphones, RefreshCw, Clipboard, ShieldCheck, ArrowLeft, Inbox } from "lucide-react";
 
 type Row = { id:string; question:string; answer:string; status:string; score?:number; draft_source?:string; case_summary?:string;
+  audit?:{group:string;reason:string;links:string[]};
   reply_policy?:string;
   needs_human?:boolean; human_reason?:string; qq_number?:string; qq_label?:string; created_at?:string;
   confidence?:number; conversation?:string; adapter?:string; evidence?:string[]; sources?:string[];note?:string;updated_at?:string };
@@ -38,6 +39,7 @@ export default function CustomerService(){
   const [stats,setStats]=useState<Stats>(),[drafts,setDrafts]=useState<Row[]>([]);
   const [reviews,setReviews]=useState<Row[]>([]),[versions,setVersions]=useState<Version[]>([]);
   const [reviewQuery,setReviewQuery]=useState(""),[missingOnly,setMissingOnly]=useState(false);
+  const [scope,setScope]=useState(""),[checked,setChecked]=useState<Record<string,string>>({});
   const [tab,setTab]=useState(0), [focus,setFocus]=useState<Row>();
   const [q,setQ]=useState(""),[a,setA]=useState(""),[message,setMessage]=useState("");
   const [busy,setBusy]=useState(false);
@@ -93,9 +95,18 @@ export default function CustomerService(){
     finally{setBusy(false)}
   }
   const fold=(s:string)=>s.normalize("NFKC").toLowerCase().replace(/[\s?!。-]/g,"");
-  const visible=(items:Row[])=>items.filter(r=>(!missingOnly||!r.answer.trim())&&
+  const visible=(items:Row[])=>items.filter(r=>(!scope||scope===r.audit?.group)&&(!missingOnly||!r.answer.trim())&&
     (!reviewQuery.trim()||[r.question,r.answer,r.note,...(r.sources||[])].some(x=>fold(x||"").includes(fold(reviewQuery)))));
   const list=tab===0?(onlyHuman?tasks:drafts):visible(reviews);
+  const selected=list.filter(r=>r.updated_at&&checked[r.id]===r.updated_at);
+  const canBatch=scope==="KTPocket 官网"||scope==="Android 通用";
+  function approveBatch(){
+    if(!canBatch||!selected.length||busy)return;
+    if(focus&&(a!==focus.answer||q!==focus.question)){setMessage("请先保存当前修改，再批量审核。");return}
+    if(!confirm("批准入库「"+scope+"」中勾选的 "+selected.length+" 条知识？这些答案将用于检索。此操作不会发送 QQ 消息。"))return;
+    void refresh("reviews/batch",{group:scope,revisions:Object.fromEntries(selected.map(r=>[r.id,r.updated_at]))});
+    setChecked({});
+  }
   const conflicts=tab===1&&focus?reviews.filter(r=>r.id!==focus.id&&fold(r.question)===fold(focus.question)&&r.answer!==focus.answer):[];
   function choose(row?:Row){
     setFocus(row);setQ(row?.question||"");setA(row?.answer||"");
@@ -105,6 +116,7 @@ export default function CustomerService(){
       headers:{"X-Internal-API-Key":key,"X-Tenant-ID":tenant,"Content-Type":"application/json"},
       cache:"no-store",method:body?"POST":"GET",body:body?JSON.stringify(body):undefined
     });
+    if(response.status===409)throw new Error("候选已经变化或存在同题冲突，请刷新后重新核对。");
     if(!response.ok) throw new Error(response.status===401?"管理密钥无效":
       response.status===422?"请检查内容是否可复用并移除动态信息":"操作失败，请刷新后重试");
     return response.json();
@@ -253,17 +265,31 @@ export default function CustomerService(){
     tab<2?<section className="grid md:grid-cols-[320px_1fr] bg-white rounded-xl border overflow-hidden min-h-96">
       <aside className="md:border-r max-h-72 md:max-h-[65vh] overflow-auto">
         {tab===1&&<div className="sticky top-0 bg-white p-3 space-y-2 border-b">
+          <select aria-label="依据分类" className={field} value={scope} onChange={e=>{setScope(e.target.value);setChecked({})}}>
+            <option value="">全部待审</option>
+            {["KTPocket 官网","Android 通用","单独核实","其他待审"].map(s=><option key={s} value={s}>{s} · {reviews.filter(r=>r.audit?.group===s).length}</option>)}
+          </select>
+          {canBatch&&<div className="flex items-center gap-2 text-sm">
+            <button className={plain} onClick={()=>setChecked(list.length===selected.length?{}:Object.fromEntries(list.map(r=>[r.id,r.updated_at||""])))}>{list.length===selected.length?"清空":"全选结果"}</button>
+            <button className={primary} disabled={busy||!selected.length} onClick={approveBatch}>批准选中 {selected.length} 条</button>
+          </div>}
           <input className={field} aria-label="搜索待审核知识" placeholder="机型、问法、答案或来源" value={reviewQuery} onChange={e=>setReviewQuery(e.target.value)}/>
           <label className="text-sm"><input type="checkbox" checked={missingOnly} onChange={e=>setMissingOnly(e.target.checked)}/> 只看待补充</label>
           <span className="ml-3 text-sm">{list.length} / {reviews.length} 条</span>
           {focus&&!list.includes(focus)&&!list.some(r=>r.id===focus.id)&&<p className="text-xs text-amber-800">当前编辑项不在结果中，请点选左侧问题。</p>}
         </div>}
         {tab===1&&!trial&&<button disabled={busy} className={plain+" m-3"} onClick={()=>refresh("learning/run")}>提取候选问答</button>}
-        {list.map(row=><button key={row.id} onClick={()=>choose(row)} className={"block w-full text-left p-4 border-b hover:bg-slate-50 "+(focus?.id===row.id?"bg-teal-50 border-l-4 border-l-teal-700":"")}>
+        {list.map(row=><div key={row.id} className="flex items-center">
+          {tab===1&&canBatch&&<input type="checkbox" className="ml-3" aria-label={"勾选 "+row.question} checked={!!row.updated_at&&checked[row.id]===row.updated_at} onChange={e=>setChecked({...checked,[row.id]:e.target.checked?row.updated_at||"":""})}/>}
+          <button onClick={()=>choose(row)} className={"block min-w-0 w-full text-left p-4 border-b hover:bg-slate-50 "+(focus?.id===row.id?"bg-teal-50 border-l-4 border-l-teal-700":"")}>
           <span className="text-xs text-teal-800">{names[row.status]||row.status} · {row.adapter||row.sources?.find(s=>s.startsWith("历史")||s==="群友回答"||s==="故障案例")||"人工证据"}</span>
           {row.needs_human&&<span className="block truncate mt-1 text-sm text-amber-900">{row.qq_label||"待核实名称"} · {row.qq_number||"号码未提供"}</span>}
-          <span className="block truncate mt-1 text-sm font-medium">{row.question}</span></button>)}</aside>
+          <span className="block truncate mt-1 text-sm font-medium">{row.question}</span></button></div>)}</aside>
       {focus?<div className="p-5 md:p-7 space-y-4 min-w-0">
+        {tab===1&&focus.audit&&<div className="rounded-xl bg-slate-50 p-4 text-sm"><strong>{focus.audit.group}</strong>
+          <p>{focus.audit.reason}</p>
+          {focus.audit.links.map((url,i)=><a key={url} className="mr-4 underline text-teal-800" href={url} target="_blank" rel="noreferrer">官方资料 {i+1}</a>)}
+        </div>}
         {tab===1&&focus.note&&!focus.sources?.includes("故障案例")&&<p className="text-sm text-teal-800">{focus.note}</p>}
         {tab===1&&focus.sources?.filter(s=>s.startsWith("同义问法")).map(s=><p className="text-sm" key={s}>{s}</p>)}
         {conflicts.length>0&&<section className="rounded-xl bg-amber-50 text-amber-950 p-4">

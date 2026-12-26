@@ -5,6 +5,7 @@ from io import BytesIO
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+from fastapi.encoders import jsonable_encoder
 from openpyxl import Workbook, load_workbook
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from erp_agent.api.deps import get_tenant_id, require_internal_auth
 from erp_agent.db.models import Candidate, KnowledgeDocument, KnowledgeVersion
 from erp_agent.db.session import get_db_session
+from erp_agent.learning.ktr_evidence import assess_all
 from erp_agent.learning.pii_redactor import redact_pii
 from erp_agent.learning.pipeline import reusable
 from erp_agent.learning.rag_store import KnowledgeRAGStore
@@ -29,7 +31,6 @@ class Decision(BaseModel):
     revision: str | None = None
 
 
-@router.get("")
 async def pending(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depends(get_db_session)):
     return (
         await db.scalars(
@@ -71,12 +72,12 @@ async def decide(db, tenant, key, d):
 
     existing = await db.get(Candidate, key, populate_existing=True)
     case = bool(existing and existing.tenant_id == tenant and TAG in existing.sources)
-    if case and d.revision and d.revision != existing.updated_at.isoformat():
+    if d.revision and (not existing or d.revision != existing.updated_at.isoformat()):
         raise HTTPException(409, "Case changed; refresh before reviewing")
     row = await db.scalar(
         update(Candidate)
         .where(Candidate.id == key, Candidate.tenant_id == tenant, Candidate.status == "pending")
-        .where(Candidate.updated_at == existing.updated_at if case else True)
+        .where(Candidate.updated_at == existing.updated_at if case or d.revision else True)
         .values(note=existing.note if case else redact_pii(d.note).redacted_text)
         .returning(Candidate)
     )
@@ -181,6 +182,48 @@ async def upload(
         await decide(db, tenant, key, decision)
     await db.commit()
     return {"reviewed": len(changes)}
+
+
+@router.get("")
+async def queue(tenant: str = Depends(get_tenant_id), db: AsyncSession = Depends(get_db_session)):
+    rows = await pending(tenant, db)
+    evidence = assess_all(rows)
+    return [dict(jsonable_encoder(row), audit=evidence[row.id]) for row in rows]
+
+
+class Batch(BaseModel):
+    revisions: dict[str, str] = Field(min_length=1, max_length=150)
+    group: Literal["KTPocket 官网", "Android 通用"]
+
+
+@router.post("/batch")
+async def batch(
+    body: Batch, tenant: str = Depends(get_tenant_id), db: AsyncSession = Depends(get_db_session)
+):
+    rows = list(
+        await db.scalars(
+            select(Candidate)
+            .where(Candidate.tenant_id == tenant, Candidate.status.in_(("pending", "approved")))
+            .execution_options(populate_existing=True)
+        )
+    )
+    evidence = assess_all(rows)
+    allowed = {
+        r.id: r for r in rows if r.status == "pending" and evidence[r.id]["group"] == body.group
+    }
+    for key, rev in body.revisions.items():
+        if key not in allowed or allowed[key].updated_at.isoformat() != rev:
+            raise HTTPException(409, "Review changed or outside evidence group")
+    try:
+        for key, rev in body.revisions.items():
+            await decide(
+                db, tenant, key, Decision(action="approve", revision=rev, note=allowed[key].note)
+            )
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+    return {"reviewed": len(body.revisions)}
 
 
 @router.post("/{key}")
