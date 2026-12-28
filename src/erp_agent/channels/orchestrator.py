@@ -221,7 +221,7 @@ class ChannelOrchestrator:
                     "reply_text": policy.answer,
                     "draft_source": "已审核问答原文"
                     if policy.decision == "match"
-                    else "本地语义 · 已审核原文",
+                    else policy.reason,
                     "static_hits": [
                         {
                             "id": policy.document,
@@ -262,8 +262,25 @@ class ChannelOrchestrator:
                     status = "draft"
             reason, reply_text = specialist_draft(agg, state, status, score, reply_text)
             if case and status != "sending":
+                from erp_agent.learning.qq_semantic import contact_request
+
                 if case_reply:
                     reply_text = case_memory.REPLIES[case_reply]
+                elif (
+                    agg.tenant_id == "nap-trial"
+                    and status == "draft"
+                    and policy
+                    and policy.document
+                    and contact_request(agg.merged_text)
+                    and reply_text.startswith("请在当前私聊中说明掌机型号和遇到的问题，")
+                ):
+                    reason = "客户希望联系人工，已有排查记录"
+                    reply_text = reply_text.replace(
+                        "请在当前私聊中说明掌机型号和遇到的问题，",
+                        "在当前私聊里就可以联系人工客服。之前提供的情况已记录，",
+                        1,
+                    )
+                    state["draft_source"] = "已审核联系流程 · 保留已有排查记录"
                 elif state.get("draft_source") == "豆包追问" and status != "handoff":
                     reply_text = case_memory.REPLIES[case_memory.missing(case)]
                 elif reason or "请在当前私聊中说明掌机型号" in reply_text:
@@ -291,7 +308,14 @@ class ChannelOrchestrator:
                     "adapter": agg.adapter_name,
                     "tools_called": state.get("tools_called", []),
                     "draft_source": state.get("draft_source")
-                    if reason is None or (not agg.is_group and reply_text.endswith(("？", "?")))
+                    if reason is None
+                    or (
+                        not agg.is_group
+                        and (
+                            reply_text.endswith(("？", "?"))
+                            or reason == "客户希望联系人工，已有排查记录"
+                        )
+                    )
                     else None,
                     "needs_human": bool(reason),
                     "human_reason": reason,

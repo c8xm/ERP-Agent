@@ -13,6 +13,15 @@ from erp_agent.learning.faq import ENTRIES
 from erp_agent.learning.qq_gaps import TENANT, stage
 
 
+def test_bluetooth_and_lifespan():
+    assert sem.spec_target("KT-R1 的蓝牙版本是多少？") == "KTR1 支持哪个蓝牙版本？"
+    assert sem.spec_target("KTR1蓝牙版本是多少，耳机怎么配对") is None
+    assert sem.spec_target("KTR3蓝牙版本是几") is None
+    assert sem.spec_target("KTR1电池寿命多长") is None
+    ask = sem.clarify("KTR1电池寿命多长")
+    assert "老化" in ask and "充满一次" in ask and "型号" not in ask
+
+
 def test_guards():
     t = "KTR1 的电池容量是多少？"
     assert sem.draft_choice("KTR1电池多少毫安", [(0.92, t)], 0.85)
@@ -65,7 +74,9 @@ async def test_trial_guarded_semantics(db_session, session_factory, monkeypatch)
     assert (await plan(db, TENANT, query)).answer == answer
     assert (await plan(db, TENANT, "KTR1的电池有多少毫安时")).answer == answer
     assert not (await plan(db, TENANT, "KTR2的电池有多少毫安时")).answer
-    assert not (await plan(db, TENANT, "KTR1的电池寿命多长")).answer
+    lifespan = await plan(db, TENANT, "KTR1的电池寿命多长")
+    assert lifespan.decision == "draft" and not lifespan.document and lifespan.score == 0
+    assert "老化" in lifespan.answer and "7000" not in lifespan.answer
     assert not (await plan(db, TENANT, "KTR1和KTR2电池一样吗")).answer
     assert (await plan(db, TENANT, query, group=True)).decision == "ignore"
     assert (await plan(db, TENANT, query + "退款")).decision == "human"

@@ -334,6 +334,7 @@ async def tick(db, cfg, provider=None):
 
 
 async def run_gap_worker(cfg):
+    from erp_agent.learning.local_quotes import collect
     from erp_agent.learning.qq_gaps import scan_recent
 
     while True:
@@ -346,6 +347,8 @@ async def run_gap_worker(cfg):
             try:
                 async with get_session_factory()() as db:
                     await scan_recent(db)
+                    if cfg.learning_enabled and cfg.trial_doubao:
+                        await collect(db)
             except Exception as exc:
                 logging.warning("Local topic scan deferred (%s)", type(exc).__name__)
         try:
