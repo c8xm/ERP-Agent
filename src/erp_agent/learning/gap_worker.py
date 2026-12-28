@@ -334,7 +334,20 @@ async def tick(db, cfg, provider=None):
 
 
 async def run_gap_worker(cfg):
+    from erp_agent.learning.qq_gaps import scan_recent
+
     while True:
+        if (
+            cfg.default_tenant_id == TENANT
+            and cfg.trial_group_analysis
+            and cfg.qq_reply_mode == "draft"
+            and not cfg.auto_reply_enabled
+        ):
+            try:
+                async with get_session_factory()() as db:
+                    await scan_recent(db)
+            except Exception as exc:
+                logging.warning("Local topic scan deferred (%s)", type(exc).__name__)
         try:
             async with get_session_factory()() as db:
                 await tick(db, cfg)

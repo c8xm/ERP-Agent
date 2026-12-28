@@ -199,15 +199,34 @@ class ChannelOrchestrator:
                     "reply_text": case_memory.REPLIES[case_reply],
                     "draft_source": "豆包复核 · 故障登记",
                 }
-            elif policy and policy.decision == "match":
+            elif (
+                policy
+                and agg.tenant_id == "nap-trial"
+                and policy.decision == "draft"
+                and policy.answer
+                and not policy.document
+                and not case
+            ):
+                state = {"reply_text": policy.answer, "draft_source": "本地追问 · 需人工核实"}
+            elif policy and (
+                policy.decision == "match"
+                or (
+                    agg.tenant_id == "nap-trial"
+                    and policy.decision == "draft"
+                    and policy.document
+                    and policy.answer
+                )
+            ):
                 state = {
                     "reply_text": policy.answer,
-                    "draft_source": "已审核问答原文",
+                    "draft_source": "已审核问答原文"
+                    if policy.decision == "match"
+                    else "本地语义 · 已审核原文",
                     "static_hits": [
                         {
                             "id": policy.document,
                             "content": policy.answer,
-                            "score": 1.0,
+                            "score": policy.score,
                             "source_type": "approved",
                         }
                     ],

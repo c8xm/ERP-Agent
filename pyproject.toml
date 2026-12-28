@@ -27,6 +27,12 @@ dependencies = [
     "openpyxl>=3.1.5,<4.0.0",
 ]
 
+[project.optional-dependencies]
+qq-local = [
+    "onnxruntime>=1.20,<2",
+    "tokenizers>=0.20,<0.23",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.3.4,<9.0.0",

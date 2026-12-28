@@ -9,8 +9,10 @@ from sqlalchemy import select
 
 from erp_agent.channels.delivery_policy import sensitive
 from erp_agent.channels.ingestion import ids
+from erp_agent.core.config import get_settings
 from erp_agent.db.models import Candidate, KnowledgeDocument, KnowledgeVersion
-from erp_agent.learning.faq import identity
+from erp_agent.learning import qq_semantic
+from erp_agent.learning.faq import compact, identity, intent
 from erp_agent.learning.pipeline import reusable
 from erp_agent.learning.trial_privacy import scrub
 
@@ -29,6 +31,7 @@ class Plan:
     reason: str
     answer: str = ""
     document: str = ""
+    score: float = 1.0
 
 
 def allowed(agg, cfg):
@@ -119,18 +122,59 @@ def qualified(doc):
 async def plan(db, tenant, text, *, group=False, mentioned=False, plain=True):
     if group and not mentioned:
         return Plan("ignore", "群聊未单独 @ 小号，仅参与学习")
-    if not plain or blocked(text):
+    contact = (
+        tenant == "nap-trial"
+        and not group
+        and "\n" not in text
+        and qq_semantic.contact_request(text)
+    )
+    if not plain or (blocked(text) and not contact):
         return Plan("human", "涉及敏感、动态信息或非纯文本，需人工确认")
     question = normalized(text)
     if re.search("固件|刷机", question):
         return Plan("draft", "固件和刷机指导仅提供草稿")
     if not 4 <= len(question) <= 255 or "\n" in question:
         return Plan("draft", "问题过短或含多条消息，保留草稿")
-    matches = [
-        d
-        for d in (await db.scalars(published(tenant))).unique()
-        if identity(d.title) == identity(question)
-    ]
+    documents = list((await db.scalars(published(tenant))).unique())
+    return await choose_document(documents, tenant, question, group)
+
+
+async def choose_document(documents, tenant, question, group):
+    matches = [d for d in documents if identity(d.title) == identity(question)]
+    if not matches and tenant == "nap-trial" and not group and not intent(question):
+        if qq_semantic.contact_request(question):
+            contacts = [
+                d for d in documents if identity(d.title) == identity(qq_semantic.CONTACT_TITLE)
+            ]
+            if len(contacts) == 1 and qualified(contacts[0]):
+                doc = contacts[0]
+                return Plan("draft", "联系人工 · 已审核流程，仅草稿", doc.content, doc.id)
+            return Plan("human", "人工客服流程尚未确认")
+        if qq_semantic.REVIEW.search(compact(question)):
+            return Plan("human", "需要核实版本、供应状态或服务安排")
+        target = qq_semantic.spec_target(question)
+        if target:
+            choices = [d for d in documents if identity(d.title) == target]
+            if len(choices) == 1 and qualified(choices[0]):
+                doc = choices[0]
+                return Plan("draft", "机型与参数匹配 · 已审核原文，仅草稿", doc.content, doc.id)
+            return Plan("human", "该机型的参数尚无唯一可用答案")
+        ranked = await qq_semantic.candidates(question, [d.title for d in documents])
+        pick = qq_semantic.draft_choice(question, ranked, get_settings().rag_auto_threshold)
+        if pick:
+            score, title = pick
+            choices = [d for d in documents if identity(d.title) == identity(title)]
+            if len(choices) != 1 or not qualified(choices[0]):
+                return Plan("human", "可用答案不唯一或需要人工复核")
+            doc = choices[0]
+            return Plan("draft", "本地语义匹配 · 已审核原文，仅草稿", doc.content, doc.id, score)
+    if (
+        not matches
+        and tenant == "nap-trial"
+        and not group
+        and (ask := qq_semantic.clarify(question))
+    ):
+        return Plan("draft", "尚无可靠答案，需人工核实", ask, "", 0.0)
     if not matches:
         return Plan("draft", "未精确命中已审核的有效问答，保留草稿")
     if len(matches) != 1:

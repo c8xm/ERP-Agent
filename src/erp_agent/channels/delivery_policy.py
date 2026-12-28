@@ -29,6 +29,8 @@ def specialist_draft(agg: AggregatedMessage, state: dict, status: str, score: fl
         reason = "敏感或需人工确认"
     elif state.get("model_failed"):
         reason = "模型未给出可靠答案"
+    elif state.get("draft_source") == "本地追问 · 需人工核实":
+        return "缺少可靠依据，需人工复核", reply
     elif text in {"你好", "您好", "在吗", "在不在", "哈喽", "谢谢", "好的", "收到"} or any(
         state.get(k) for k in ("orders", "price_quotes", "stock_snapshots")
     ):
